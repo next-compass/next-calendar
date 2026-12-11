@@ -1,0 +1,1001 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<base target="_top">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>NEXT イベントカレンダー（試作版）</title>
+<meta name="theme-color" content="#17181c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="NEXT β">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="../icon-180.png">
+<link rel="icon" href="../icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;600;800&family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap" onload="this.onload=null;this.rel='stylesheet'">
+<noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;600;800&family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap"></noscript>
+<style>
+:root{
+  --bg:#f5f2ec; --paper:#fffdf9; --ink:#17181c; --sub:#6b6a66; --line:#e4dfd5;
+  --accent:#c8553d; --accent-ink:#fff; --soft:#f0e9df;
+  --sun:#c8553d; --sat:#2f6fb0; --today:#17181c;
+  --r:14px;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font-family:"Zen Kaku Gothic New",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+.wrap{max-width:1080px;margin:0 auto;padding:20px 16px 80px}
+
+/* header */
+header{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:18px}
+.brand{display:flex;flex-direction:column;gap:2px}
+.logo{font-family:Outfit,sans-serif;font-weight:800;font-size:34px;letter-spacing:.06em;line-height:1}
+.logo span{color:var(--accent)}
+.tag{font-size:13px;color:var(--sub);letter-spacing:.08em}
+.btn{border:1px solid var(--line);background:var(--paper);border-radius:999px;padding:9px 16px;font-weight:500;transition:.15s}
+.btn:hover{border-color:var(--ink)}
+.btn.primary{background:var(--ink);color:#fff;border-color:var(--ink)}
+.btn.primary:hover{background:var(--accent);border-color:var(--accent)}
+.btn.danger{color:var(--accent);border-color:#ecc6bd}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn.sm{padding:6px 12px;font-size:13px}
+
+.notice{background:#fff4e5;border:1px solid #f0d4a8;color:#7a4a0e;border-radius:10px;padding:10px 14px;font-size:13px;margin-bottom:14px;display:none}
+.notice.show{display:block}
+
+/* toolbar */
+.toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.monthnav{display:flex;align-items:center;gap:6px}
+.monthnav h2{font-family:Outfit,"Zen Kaku Gothic New",sans-serif;font-size:22px;margin:0 8px;min-width:130px;text-align:center;font-weight:600}
+.iconbtn{width:36px;height:36px;border-radius:50%;border:1px solid var(--line);background:var(--paper);display:grid;place-items:center;font-size:16px}
+.iconbtn:hover{border-color:var(--ink)}
+.seg{display:inline-flex;background:var(--soft);border-radius:999px;padding:3px}
+.seg button{border:0;background:transparent;padding:6px 14px;border-radius:999px;font-size:14px;color:var(--sub)}
+.seg button.on{background:var(--paper);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.08)}
+
+.filters{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}
+.chip{border:1px solid var(--line);background:var(--paper);border-radius:999px;padding:5px 12px;font-size:13px;display:inline-flex;align-items:center;gap:6px;color:var(--sub)}
+.chip.on{color:var(--ink);border-color:var(--ink)}
+.dot{width:8px;height:8px;border-radius:50%;display:inline-block;flex:none}
+
+/* calendar */
+.cal{background:var(--paper);border:1px solid var(--line);border-radius:var(--r);overflow:hidden}
+.dow,.grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr))}
+.dow div{padding:8px 0;text-align:center;font-size:12px;color:var(--sub);border-bottom:1px solid var(--line);letter-spacing:.1em}
+.dow div:first-child{color:var(--sun)} .dow div:last-child{color:var(--sat)}
+.cell{min-height:var(--cellh,108px);border-right:1px solid var(--line);border-bottom:1px solid var(--line);padding:6px;display:flex;flex-direction:column;gap:3px;background:transparent;text-align:left;border-top:0;border-left:0;position:relative}
+.cell:nth-child(7n){border-right:0}
+.cell:hover{background:#fbf8f3}
+.cell.out{background:#faf8f4}
+.cell.out .num{opacity:.35}
+.num{font-family:Outfit,sans-serif;font-size:13px;font-weight:600;width:24px;height:24px;display:grid;place-items:center;border-radius:50%}
+.cell.sun .num{color:var(--sun)} .cell.sat .num{color:var(--sat)}
+.cell.today .num{background:var(--today);color:#fff}
+.ev{font-size:11.5px;line-height:1.3;padding:2px 6px;border-radius:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-left:3px solid;background:var(--soft)}
+.more{font-size:11px;color:var(--sub);padding-left:4px}
+.dots{display:none;gap:3px;flex-wrap:wrap;padding-left:2px}
+.minis{display:none;flex-direction:column;gap:2px;width:100%;margin-top:2px}
+.mini{display:block;color:#fff;font-size:9px;line-height:1.5;border-radius:4px;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:clip;padding:0 1px}
+.mini.more-mini{background:transparent;color:var(--sub)}
+
+/* list */
+.list{display:flex;flex-direction:column;gap:22px}
+.daygroup h3{font-size:14px;margin:0 0 8px;color:var(--sub);font-weight:500;display:flex;align-items:baseline;gap:8px}
+.daygroup h3 b{font-family:Outfit,sans-serif;font-size:20px;color:var(--ink)}
+.card{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:14px 16px;display:flex;gap:14px;align-items:flex-start;text-align:left;width:100%;margin-bottom:8px;transition:.15s}
+.card:hover{border-color:var(--ink)}
+.card .bar{width:4px;align-self:stretch;border-radius:4px;flex:none}
+.card .t{font-weight:700;font-size:15px;margin-bottom:4px}
+.card .m{font-size:13px;color:var(--sub);display:flex;gap:12px;flex-wrap:wrap}
+.card .r{margin-left:auto;text-align:right;font-size:12px;color:var(--sub);white-space:nowrap}
+.going{color:var(--accent);font-weight:700}
+.empty{padding:48px 16px;text-align:center;color:var(--sub);background:var(--paper);border:1px dashed var(--line);border-radius:var(--r)}
+
+/* archive */
+.cell{position:relative}
+.archdot{position:absolute;top:5px;right:5px;font-size:10px;line-height:16px;padding:0 6px;border-radius:999px;background:var(--ink);color:#fff;font-family:Outfit,sans-serif}
+.archmini{background:var(--ink)}
+@media(max-width:640px){.archdot{display:none}}
+.archive{display:flex;flex-direction:column;gap:8px}
+.arow{display:flex;align-items:center;gap:14px;background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:12px 14px;text-decoration:none;color:inherit;transition:.15s}
+a.arow:hover{border-color:var(--ink)}
+.arow .d{font-family:Outfit,sans-serif;font-weight:800;font-size:15px;min-width:62px;letter-spacing:.02em}
+.arow .t{font-weight:700;font-size:15px;line-height:1.4}
+.arow .m{font-size:12px;color:var(--sub);margin-top:2px}
+.arow .s{margin-left:auto;font-size:12px;white-space:nowrap;color:var(--sub)}
+.arow.play .s{color:var(--accent);font-weight:700}
+.arow.face{background:repeating-linear-gradient(135deg,var(--paper) 0 8px,var(--soft) 8px 16px)}
+.arow.wait{border-style:dashed}
+.arow.face .t,.arow.wait .t{color:var(--sub)}
+.section-label.arch{margin-top:18px}
+#monthLabel.pick{cursor:pointer}
+.ypick{display:flex;align-items:center;justify-content:center;gap:18px;margin:16px 0 12px;font-size:18px}
+.ypick button{border:1px solid var(--line);background:var(--paper);border-radius:50%;width:36px;height:36px;font-size:18px}
+.mpick{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.mbtn{border:1px solid var(--line);background:var(--paper);border-radius:10px;padding:12px 0;font-weight:600}
+.mbtn.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+.mbtn.now{border-color:var(--accent)}
+.kibadge{font-size:11px;border:1px solid var(--line);border-radius:999px;padding:0 7px}
+.kibadge.none{color:var(--accent);border-color:#ecc6bd}
+
+/* modal */
+.scrim{position:fixed;inset:0;background:rgba(20,18,15,.42);display:none;align-items:flex-end;justify-content:center;z-index:20;padding:0}
+.scrim.show{display:flex}
+.sheet{background:var(--paper);width:100%;max-width:560px;max-height:92vh;overflow:auto;border-radius:20px 20px 0 0;padding:22px 20px 28px;animation:up .2s ease}
+@media(min-width:700px){.scrim{align-items:center;padding:20px}.sheet{border-radius:20px}}
+@keyframes up{from{transform:translateY(24px);opacity:0}to{transform:none;opacity:1}}
+.sheet h2{margin:0 0 4px;font-size:20px}
+.sheet .x{float:right;border:0;background:var(--soft);width:32px;height:32px;border-radius:50%;font-size:16px}
+.kv{display:grid;grid-template-columns:72px 1fr;gap:8px 12px;font-size:14px;margin:16px 0}
+.kv dt{color:var(--sub)} .kv dd{margin:0;word-break:break-word}
+.kv a{color:var(--accent)}
+.note{white-space:pre-wrap;background:var(--bg);border-radius:10px;padding:12px;font-size:14px;line-height:1.7}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:18px}
+.people{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.people span{background:var(--soft);border-radius:999px;padding:3px 10px;font-size:12px}
+.badge{display:inline-flex;align-items:center;gap:6px;font-size:12px;padding:3px 10px;border-radius:999px;background:var(--soft);margin-bottom:8px}
+
+form .row{display:flex;gap:10px}
+form .row > *{flex:1}
+label{display:block;font-size:12px;color:var(--sub);margin:12px 0 4px}
+label .req{color:var(--accent)}
+input,select,textarea{width:100%;border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:#fff;font-size:15px}
+input:focus,select:focus,textarea:focus{outline:2px solid var(--ink);outline-offset:-1px;border-color:transparent}
+textarea{min-height:90px;resize:vertical}
+.err{color:var(--accent);font-size:13px;margin-top:10px;min-height:1em}
+
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(20px);background:var(--ink);color:#fff;padding:10px 18px;border-radius:999px;font-size:14px;opacity:0;transition:.25s;pointer-events:none;z-index:30}
+.toast.show{opacity:1;transform:translateX(-50%)}
+
+.fab{position:fixed;right:18px;bottom:18px;width:56px;height:56px;border-radius:50%;background:var(--accent);color:#fff;border:0;font-size:28px;box-shadow:0 6px 18px rgba(200,85,61,.35);display:none;z-index:10}
+
+@media(max-width:640px){
+  .logo{font-size:28px}
+  header .btn.primary{display:none}
+  .fab{display:block}
+  .cell{min-height:64px;padding:4px;align-items:center}
+  .cell .ev,.cell .more{display:none}
+  .minis{display:flex}
+  .monthnav h2{font-size:18px;min-width:110px}
+  .card .r{display:none}
+  .wrap{padding:10px 10px 8px}
+  header{margin-bottom:6px}
+  .logo{font-size:22px}
+  .tag{display:none}
+  .toolbar{flex-wrap:nowrap;margin-bottom:6px;gap:6px}
+  .monthnav{gap:4px}
+  .monthnav h2{font-size:16px;min-width:0;margin:0 2px;white-space:nowrap}
+  .iconbtn{width:30px;height:30px;font-size:14px}
+  #todayBtn{padding:4px 9px;font-size:12px;margin-left:2px!important}
+  .seg{flex:none}
+  .seg button{padding:4px 10px;font-size:13px}
+  .filters{flex-wrap:nowrap;overflow-x:auto;margin-bottom:8px;scrollbar-width:none}
+  .filters::-webkit-scrollbar{display:none}
+  .chip{flex:none;padding:3px 9px;font-size:12px}
+  .dow div{padding:4px 0}
+  .cell{min-height:62px;overflow:hidden;padding:3px 2px}
+  .num{width:22px;height:22px;font-size:12px}
+  .minis{gap:1px}
+}
+.when-btn{border:0;background:transparent;padding:0;text-align:left;display:flex;flex-direction:column;gap:2px;color:var(--ink);font-size:14px}
+.when-btn small{color:var(--accent);font-size:12px;text-decoration:underline}
+.place-big{display:flex;gap:12px;align-items:center;background:var(--soft);border-radius:12px;padding:14px 16px;margin:14px 0 4px;text-decoration:none;color:var(--ink)}
+.place-big .pin{font-size:22px}
+.place-big b{display:block;font-size:16px}
+.place-big small{color:var(--accent);font-size:12px}
+.section-label{font-size:12px;color:var(--sub);margin:4px 0 6px}
+.hint{font-size:12px;color:var(--sub);margin:10px 0 0}
+.due{color:var(--sat);font-weight:700}
+.ev.task{background:#e8f0f8}
+form textarea{min-height:80px}
+a.btn{color:var(--ink)}
+a.btn.primary{color:#fff}
+html,body{height:100%;overflow:hidden}
+.wrap{height:100%;display:flex;flex-direction:column;padding:16px 16px 12px}
+header{margin-bottom:10px}
+.toolbar{margin-bottom:8px}
+.filters{margin-bottom:10px}
+main{flex:1;min-height:0;overflow:hidden}
+main.scroll{overflow:auto}
+.cal{height:100%;display:flex;flex-direction:column}
+.grid{flex:1;min-height:0;grid-auto-rows:minmax(0,1fr)}
+.cell{min-height:0!important;overflow:hidden}
+@media(max-width:640px){
+  .wrap{padding:6px 6px 4px}
+  header{margin-bottom:2px}
+  .logo{font-size:18px}
+  .toolbar{margin-bottom:4px}
+  .iconbtn{width:26px;height:26px}
+  .seg button{padding:3px 9px;font-size:12px}
+  #todayBtn{white-space:nowrap}
+  .filters{flex-wrap:wrap;overflow:visible;gap:4px;margin-bottom:5px}
+  .chip{padding:1px 7px;font-size:11px;gap:4px}
+  .chip .dot{width:6px;height:6px}
+  .dow div{padding:2px 0;font-size:10px}
+  .cell{padding:2px 1px;gap:1px}
+  .num{width:18px;height:18px;font-size:11px}
+  .mini{font-size:8px;line-height:1.4}
+}
+
+/* bottom tabs */
+.tabbar{flex:none;display:flex;border-top:1px solid var(--line);background:var(--paper);margin:8px -16px -12px;padding:4px 8px calc(4px + env(safe-area-inset-bottom))}
+.tabbar button{flex:1;border:0;background:transparent;padding:8px 0 6px;display:flex;flex-direction:column;align-items:center;gap:2px;color:var(--sub);font-size:11px;letter-spacing:.04em}
+.tabbar button .ic{font-size:18px;line-height:1}
+.tabbar button.on{color:var(--ink);font-weight:700}
+.tabbar button.on .ic{color:var(--accent)}
+@media(max-width:640px){.tabbar{margin:4px -6px -4px}}
+
+/* action */
+.act{max-width:640px;margin:0 auto;padding-bottom:24px;display:flex;flex-direction:column;gap:12px}
+.act-video{display:block;text-align:center;background:var(--ink);color:#fff;border-radius:12px;padding:11px 14px;text-decoration:none;font-weight:700;font-size:14px}
+.act-admin{display:flex;align-items:center;gap:10px}
+.act-admin select{flex:1}
+.act-admin span{font-size:12px;color:var(--sub);white-space:nowrap}
+.act-nav{display:flex;align-items:center;justify-content:center;gap:10px;position:sticky;top:0;background:var(--bg);padding:6px 0;z-index:2}
+.act-nav .iconbtn:disabled{opacity:.3}
+.act-wk{display:flex;flex-direction:column;align-items:center;min-width:150px}
+.act-wk b{font-family:Outfit,sans-serif;font-size:20px;letter-spacing:.04em}
+.act-wk small{font-size:12px;color:var(--sub)}
+.act-now{font-size:12px;color:var(--accent);border:1px solid #ecc6bd;border-radius:999px;padding:4px 10px}
+.act-loading{text-align:center;font-size:12px;color:var(--sub)}
+.act-ro{background:var(--soft);border-radius:10px;padding:8px 12px;font-size:13px;text-align:center}
+.asec{background:var(--paper);border:1px solid var(--line);border-radius:var(--r);padding:14px 14px 6px}
+.asec h3{margin:0 0 10px;font-size:15px;display:flex;align-items:center;gap:6px}
+.asec h3 small{font-weight:400;font-size:11px;color:var(--sub);margin-left:6px}
+.asec h3 .mk{color:var(--accent);font-size:18px}
+.acard{border-top:1px dashed var(--line);margin-top:6px;padding-top:10px}
+.acard-h{font-size:12px;font-weight:700;color:var(--sub);margin-bottom:4px;letter-spacing:.06em}
+.af{margin-bottom:10px}
+.af-l{display:block;font-size:12px;color:var(--sub);margin:0 0 4px}
+.af-l.center{text-align:center}
+.af-l.sub{margin-top:4px;padding-top:8px;border-top:1px solid var(--soft);font-weight:700;color:var(--ink)}
+.af-in{border:1px dashed #d8d1c4;background:#fff;transition:background .15s,border-color .15s}
+textarea.af-in{min-height:44px;overflow:hidden;resize:none;line-height:1.6}
+.af.filled .af-in{border-style:solid;border-color:#cfdcca;background:#f2f7ef}
+.af-in:disabled{color:var(--ink);opacity:1;-webkit-text-fill-color:var(--ink)}
+.af-s{font-size:11px;min-height:0;text-align:right;color:var(--sub)}
+.af-s.ok{color:#3f8f6b}.af-s.bad{color:var(--accent)}
+.arow2{display:grid;grid-template-columns:170px minmax(0,1fr);gap:8px}
+.arow2 > *{min-width:0}
+input.af-in[type=date]{display:block;width:100%;min-width:0;max-width:100%;-webkit-appearance:none;appearance:none;text-align:left;min-height:44px}
+input.af-in[type=date]::-webkit-date-and-time-value{text-align:left}
+.done{display:flex;justify-content:center;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px}
+.done .af-s{flex-basis:100%;text-align:center}
+.dbtn{min-width:96px;border:1px solid var(--line);background:#fff;border-radius:999px;padding:8px 16px;font-weight:700;color:var(--sub);display:flex;align-items:center;justify-content:center}
+.dbtn.on.yes{background:#3f8f6b;border-color:#3f8f6b;color:#fff}
+.dbtn.on.no{background:var(--ink);border-color:var(--ink);color:#fff}
+.dbtn:disabled{cursor:default}
+.rate{display:flex;align-items:center;justify-content:space-between;background:var(--soft);border-radius:10px;padding:10px 12px;margin-bottom:10px;font-size:13px}
+.rate b{font-family:Outfit,sans-serif;font-size:20px}
+.nums{display:grid;grid-template-columns:repeat(2,1fr);gap:0 10px}
+.nums .af:last-child{grid-column:1/-1}
+@media(max-width:640px){.arow2{grid-template-columns:1fr}}
+
+/* ログイン画面（GitHub Pages版で追加） */
+.gate{position:fixed;inset:0;z-index:100;background:var(--bg);display:none;padding:24px;box-sizing:border-box;text-align:center;overflow-y:auto}
+.gate.on{display:flex}
+.gate-card{max-width:380px;width:100%;margin:auto}
+.gate .logo{margin-bottom:0}
+.gate-bar{width:44px;height:4px;border-radius:2px;background:var(--accent);margin:10px auto 22px}
+.gate p{line-height:1.8;margin:0 0 18px;font-size:15px}
+.gate .gsmall{font-size:13px;color:var(--sub)}
+.gate-btn{display:flex;justify-content:center;min-height:44px;margin:6px 0 14px}
+.gate-link{background:none;border:0;color:#2f6fb0;font-size:14px;text-decoration:underline;padding:6px}
+.gate-err{color:#b23a2a;font-size:14px;min-height:1em}
+.gate-spin{width:28px;height:28px;border:3px solid #ddd6ca;border-top-color:var(--ink);border-radius:50%;animation:gspin 1s linear infinite;margin:0 auto}
+@keyframes gspin{to{transform:rotate(360deg)}}
+.gate-howto{background:#fff;border:1px solid #e4ddd0;border-radius:12px;padding:12px 14px;margin:0 0 18px;font-size:13px;line-height:1.9;text-align:left}
+.gate-howto b{display:block;margin-bottom:2px}
+.beta{display:inline-block;margin-left:6px;font-size:11px;letter-spacing:.04em;background:var(--ink);color:#fff;border-radius:999px;padding:1px 8px;vertical-align:middle}
+</style>
+</head>
+<body>
+<div id="g-loading" class="gate"><div class="gate-card"><div class="logo">NEXT</div><div class="gate-bar"></div><div class="gate-spin"></div></div></div>
+
+<div id="g-login" class="gate"><div class="gate-card">
+  <div class="logo">NEXT</div><div class="gate-bar"></div>
+  <p>イベントカレンダーを見るには、<br>入学時 登録フォームで回答したGoogleアカウントでログインしてください。</p>
+  <div id="g-btn" class="gate-btn"></div>
+  <div id="g-err" class="gate-err"></div>
+  <p class="gsmall">ログインは最初の1回だけです。<br>ログイン後に「ホーム画面に追加」すると、次からはタップだけで開けます。</p>
+</div></div>
+
+<div id="g-denied" class="gate"><div class="gate-card">
+  <div class="logo">NEXT</div><div class="gate-bar"></div>
+  <p><b>このアカウントはまだ登録されていません</b></p>
+  <p><b id="g-demail"></b></p>
+  <p class="gsmall">入学時 登録フォームにご回答いただいたGoogleアカウントでログインしてください。<br>別のアカウントで回答した場合は、下から切り替えてください。</p>
+  <button class="gate-link" id="g-again">別のアカウントでログイン</button>
+</div></div>
+
+<div id="g-pending" class="gate"><div class="gate-card">
+  <div class="logo">NEXT</div><div class="gate-bar"></div>
+  <p><b>ご登録ありがとうございます</b></p>
+  <p><span id="g-pname"></span> さんのご登録を受け付けました。<br>現在、運営で登録内容を確認しています。<br>確認が出来次第、メールでお知らせします。</p>
+  <p class="gsmall">この画面のままホーム画面に追加しておくと、<br>確認後はアイコンを開くだけでカレンダーが表示されます。</p>
+  <div class="gate-howto"><b>ホーム画面への追加</b>iPhone：画面下の共有ボタン →「ホーム画面に追加」<br>Android：右上のメニュー →「ホーム画面に追加」</div>
+  <p class="gsmall">ログイン中：<span id="g-pemail"></span></p>
+  <button class="gate-link" id="g-again2">別のアカウントでログイン</button>
+</div></div>
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <div class="logo">NEXT</div>
+      <div class="tag">講義・イベントカレンダー<span class="beta">試作版</span></div>
+    </div>
+    
+  </header>
+
+  <div class="notice" id="notice"></div>
+
+  <div class="toolbar">
+    <div class="monthnav">
+      <button class="iconbtn" id="prev" aria-label="前の月">‹</button>
+      <h2 id="monthLabel"></h2>
+      <button class="iconbtn" id="next" aria-label="次の月">›</button>
+      <button class="btn sm" id="todayBtn" style="margin-left:6px">今日</button>
+    </div>
+    <div class="seg" role="tablist">
+      <button data-view="month" class="on">月</button>
+      <button data-view="list">一覧</button>
+          </div>
+  </div>
+
+  <div class="filters" id="filters"></div>
+  <main id="main"></main>
+  <nav class="tabbar" id="tabbar">
+    <button data-tab="cal" class="on"><span class="ic">▦</span>予定</button>
+    <button data-tab="action"><span class="ic">✎</span>アクション</button>
+    <button data-tab="archive"><span class="ic">▶</span>アーカイブ</button>
+  </nav>
+</div>
+
+<div class="scrim" id="scrim"><div class="sheet" id="sheet"></div></div>
+<div class="toast" id="toast"></div>
+
+<script>
+(() => {
+// ===== GitHub Pages版：画面はここ、データはApps Scriptから =====
+const EXEC = 'https://script.google.com/macros/s/AKfycbwzk0cTpXNd2dJQrJtzw47qJfLOi0dPrpd1c9TN0RNsZ6_hKK5KVbh2KtV9jMsBOwIC/exec'; // 試作用のApps Script（新しいデプロイ）のURL
+const CLIENT_ID = '762468814061-ubesa0bmi59orvn34iegif086kq7pk4i.apps.googleusercontent.com';
+const DEV_STORE = 'next_device'; // 今のアプリと同じ端末キー（同じサイトなので、ログイン済みならそのまま使える）
+const CACHE_PREFIX = 'nextb_';   // 前回のデータ（開いた瞬間に出す用）
+let KEY = (() => { try { return localStorage.getItem(DEV_STORE) || ''; } catch(_) { return ''; } })();
+const SL = '/' + '/';
+const CATS = [
+  {id:'lecture', name:'講義',     color:'#c8553d'},
+  {id:'task',    name:'課題',     color:'#2f6fb0'},
+  {id:'camp',    name:'合宿',     color:'#b7892f'},
+  {id:'event',   name:'イベント', color:'#3f8f6b'},
+  {id:'info',    name:'お知らせ', color:'#6c5aa8'},
+  {id:'other',   name:'その他',   color:'#7d7a72'},
+];
+const catOf = id => CATS.find(c => c.id === id) || CATS[CATS.length-1];
+const DOW = ['日','月','火','水','木','金','土'];
+
+const LS = {
+  get(k, d){ try { const v = localStorage.getItem('next_'+k); return v === null ? d : v; } catch(_) { return d; } },
+  set(k, v){ try { localStorage.setItem('next_'+k, v); } catch(_) {} },
+};
+
+const post = body => fetch(EXEC, { method:'POST', body: JSON.stringify(body) })
+  .then(r => r.json())
+  .catch(e => { if (e && e.name === 'SyntaxError') throw new Error('サーバーの応答を読めませんでした。もう一度お試しください。'); throw new Error('通信に失敗しました。通信状況を確認して、もう一度お試しください。'); });
+const api = (fn, ...args) => post({ action:'api', device: KEY, fn, args }).then(r => {
+  if (r && r.ok) return r.data;
+  if (r && r.reason === 'revoked') throw new Error('EXPIRED');
+  throw new Error((r && r.message) || 'うまくいきませんでした。もう一度お試しください。');
+});
+
+// 前回のデータを端末に残す（予定は最近見た6つの期間まで）
+const cache = {
+  get(k){ try { const v = localStorage.getItem(CACHE_PREFIX + k); return v ? JSON.parse(v) : null; } catch(_) { return null; } },
+  set(k, v){ try { localStorage.setItem(CACHE_PREFIX + k, JSON.stringify(v)); } catch(_) {} },
+  clear(){ try { Object.keys(localStorage).filter(k => k.indexOf(CACHE_PREFIX) === 0).forEach(k => localStorage.removeItem(k)); } catch(_) {} },
+};
+function cacheEvents(key, evs){
+  const all = cache.get('ev') || {}; delete all[key]; all[key] = evs;
+  const ks = Object.keys(all); while (ks.length > 6) delete all[ks.shift()];
+  cache.set('ev', all);
+}
+
+const S = {
+  byRange:{}, loading:false, error:false, expired:false,
+  cursor: new Date(new Date().getFullYear(), new Date().getMonth(), 1),
+  view:'month', filter:new Set(CATS.map(c=>c.id)),
+  arch:null, me:{admin:false, ki:null}, archKi:null,
+  fresh:{}, booted:false,
+};
+
+const $ = s => document.querySelector(s);
+const el = (tag, attrs={}, ...kids) => {
+  const n = document.createElement(tag);
+  for (const [k,v] of Object.entries(attrs)) {
+    if (k === 'class') n.className = v;
+    else if (k === 'style') n.setAttribute('style', v);
+    else if (k.startsWith('on')) n.addEventListener(k.slice(2), v);
+    else if (v !== undefined && v !== null && v !== false) n.setAttribute(k, v);
+  }
+  for (const c of kids.flat()) if (c !== null && c !== undefined && c !== false) n.append(c.nodeType ? c : String(c));
+  return n;
+};
+const pad = n => String(n).padStart(2,'0');
+const ymd = d => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+const todayStr = () => ymd(new Date());
+const parseYmd = s => { const [y,m,d] = s.split('-').map(Number); return new Date(y, m-1, d); };
+const addDays = (s, n) => { const d = parseYmd(s); d.setDate(d.getDate()+n); return ymd(d); };
+const fmtDay = s => { const d = parseYmd(s); return `${d.getMonth()+1}月${d.getDate()}日（${DOW[d.getDay()]}）`; };
+const isTask = e => e.category === 'task';
+const timeRange = e => {
+  if (isTask(e)) return e.start ? `締切 ${e.start}まで` : '締切 当日中';
+  if (e.start) return `${e.start}〜${e.end || ''}`;
+  return e.endDate && e.endDate !== e.date ? `〜${fmtDay(e.endDate)}` : '終日';
+};
+const cellLabel = (e, key) => {
+  if (isTask(e)) return (e.start ? e.start + 'まで ' : '締切 ') + e.title;
+  return (e.start && e.date === key ? e.start + ' ' : '') + e.title;
+};
+
+const URL_RE = new RegExp('(https?:[' + '/' + ']{2}[^\\s<>"）)]+)', 'g');
+const findUrls = t => String(t || '').match(URL_RE) || [];
+const zoomUrl = e => [...findUrls(e.place), ...findUrls(e.note)].find(u => /zoom\.(us|com)/i.test(u)) || '';
+const mapUrl = place => 'https:' + SL + 'www.google.com/maps/search/?api=1&query=' + encodeURIComponent(place);
+const isUrlText = t => /^https?:/i.test(t || '');
+
+function notice(msg){ const n=$('#notice'); if(!msg){n.classList.remove('show');return;} n.textContent=msg; n.classList.add('show'); }
+function toast(msg){ const t=$('#toast'); t.textContent=msg; t.classList.add('show'); clearTimeout(toast._t); toast._t=setTimeout(()=>t.classList.remove('show'),2400); }
+
+function linkify(text){
+  const frag = document.createDocumentFragment();
+  String(text).split(URL_RE).forEach((part, i) => {
+    frag.append(i % 2 ? el('a',{href:part, target:'_blank', rel:'noopener'}, part) : part);
+  });
+  return frag;
+}
+
+/* データ取得（期間ごとにキャッシュ） */
+function monthRange(d){
+  return [ymd(new Date(d.getFullYear(), d.getMonth(), 1 - 7)), ymd(new Date(d.getFullYear(), d.getMonth()+1, 1 + 14))];
+}
+function upcomingRange(){ const t = todayStr(); return [t, addDays(t, 120)]; }
+function currentRange(){ return S.view === 'month' ? monthRange(S.cursor) : upcomingRange(); }
+
+async function load(force){
+  if (S.expired || !KEY) return;
+  if (S.view === 'action') return; // 入力中の画面を作り直さない
+  const [from, to] = currentRange(), key = from+'_'+to;
+  if (!S.byRange[key]) { // 前回のデータがあれば、まずそれを出す
+    const saved = (cache.get('ev') || {})[key];
+    if (saved) {
+      S.byRange[key] = saved;
+      if (!S.arch) S.arch = cache.get('arch');
+      const me = cache.get('me'); if (me && !S.booted) S.me = me;
+    }
+  }
+  if (S.byRange[key] && S.fresh[key] && !force) { render(); return; }
+  S.loading = !S.byRange[key]; S.error = false; render();
+  try {
+    let res;
+    if (!S.booted) {
+      res = await post({ action:'boot', device: KEY, from, to });
+      if (!res || !res.ok) { gateFail(res || {}); return; }
+      S.booted = true; gate('');
+      S.arch = res.archives || []; cache.set('arch', S.arch);
+      setTimeout(prefetchAction, 300);
+    } else {
+      [res] = await Promise.all([api('getEvents', from, to), loadArch(force)]);
+    }
+    S.byRange[key] = res.events || []; S.fresh[key] = true; cacheEvents(key, S.byRange[key]);
+    S.me = {admin: !!res.admin, ki: res.ki == null ? null : res.ki}; cache.set('me', S.me);
+    notice(S.me.admin || S.me.ki !== null ? '' : 'あなたの期を確認できませんでした。お手数ですが運営にご連絡ください。');
+  } catch(e){
+    if (/EXPIRED/.test(e.message)) { S.expired = true; showExpired(); return; }
+    S.error = !S.byRange[key];
+    notice(S.byRange[key] ? '最新の予定を読み込めませんでした。前回の内容を表示しています。' : '予定を読み込めませんでした。通信状況を確認して、もう一度開いてください。');
+  }
+  S.loading = false;
+  if (S.view === 'action') return;
+  render();
+  if (openId) { const e = currentEvents().find(x => x.id === openId); e ? openDetail(e) : closeSheet(); }
+}
+
+async function loadArch(force){
+  if (S.arch && !force) return;
+  try { const r = await api('getArchives'); S.arch = r.items || []; cache.set('arch', S.arch); }
+  catch(e){ if (/EXPIRED/.test(e.message)) throw e; S.arch = S.arch || []; }
+}
+const archOn = key => (S.arch || []).filter(a => a.date === key);
+const kiLabel = ki => ki === null || ki === undefined ? '期未設定' : ki + '期';
+
+function showExpired(){
+  closeSheet();
+  startLogin('もう一度ログインしてください。');
+}
+
+function currentEvents(){
+  const [from, to] = currentRange();
+  return (S.byRange[from+'_'+to] || []).filter(e => S.filter.has(catOf(e.category).id))
+    .sort((a,b) => (a.date+(a.start||'00:00')).localeCompare(b.date+(b.start||'00:00')));
+}
+
+/* 描画 */
+function renderFilters(){
+  const f = $('#filters'); f.replaceChildren();
+  CATS.forEach(c => {
+    f.append(el('button', {class:'chip'+(S.filter.has(c.id)?' on':''), onclick:()=>{
+      if (S.filter.has(c.id) && S.filter.size === CATS.length) S.filter = new Set([c.id]);
+      else if (S.filter.has(c.id)) { S.filter.delete(c.id); if(!S.filter.size) S.filter = new Set(CATS.map(x=>x.id)); }
+      else S.filter.add(c.id);
+      render();
+    }}, el('span',{class:'dot',style:`background:${c.color}`}), c.name));
+  });
+}
+
+function render(){
+  if (S.expired) return;
+  document.querySelectorAll('#tabbar button').forEach(b => b.classList.toggle('on', b.dataset.tab === (S.view === 'action' ? 'action' : S.view === 'archive' ? 'archive' : 'cal')));
+  if (S.view === 'action') {
+    $('.toolbar').style.display = 'none'; $('#filters').style.display = 'none';
+    const am = $('#main'); const st = am.scrollTop; am.className = 'scroll'; am.replaceChildren(renderAction()); am.scrollTop = st;
+    return;
+  }
+  $('.toolbar').style.display = '';
+  const y = S.cursor.getFullYear(), m = S.cursor.getMonth();
+  const lbl = $('#monthLabel');
+  lbl.textContent = S.view === 'month' ? `${y}年 ${m+1}月 ▾` : S.view === 'archive' ? 'アーカイブ' : 'これからの予定';
+  lbl.classList.toggle('pick', S.view === 'month');
+  $('#prev').style.visibility = $('#next').style.visibility = S.view==='month' ? 'visible' : 'hidden';
+  $('#todayBtn').style.display = S.view==='month' ? '' : 'none';
+  document.querySelectorAll('.seg button').forEach(b => b.classList.toggle('on', b.dataset.view === S.view));
+  $('#filters').style.display = S.view === 'archive' ? 'none' : '';
+  renderFilters();
+  const main = $('#main'); main.replaceChildren(); main.className = S.view === 'month' ? '' : 'scroll';
+  if (S.loading) { main.append(el('div',{class:'empty'},'読み込み中…')); return; }
+  main.append(S.view === 'month' ? renderMonth(y, m) : S.view === 'archive' ? renderArchive() : renderList());
+}
+
+function renderMonth(y, m){
+  const first = new Date(y, m, 1);
+  const start = new Date(y, m, 1 - first.getDay());
+  const byDay = {};
+  currentEvents().forEach(e => {
+    const last = isTask(e) ? e.date : (e.endDate || e.date);
+    for (let k = e.date, n = 0; k <= last && n < 62; k = addDays(k, 1), n++) (byDay[k] ||= []).push(e);
+  });
+  const cal = el('div',{class:'cal'});
+  cal.append(el('div',{class:'dow'}, DOW.map(d => el('div',{},d))));
+  const grid = el('div',{class:'grid'});
+  const t = todayStr();
+  const weeks = Math.ceil((first.getDay() + new Date(y, m+1, 0).getDate()) / 7);
+  for (let i = 0; i < weeks*7; i++){
+    const d = new Date(start.getFullYear(), start.getMonth(), start.getDate()+i);
+    const key = ymd(d), list = byDay[key] || [];
+    const cls = ['cell']; if (d.getMonth()!==m) cls.push('out'); if (d.getDay()===0) cls.push('sun'); if (d.getDay()===6) cls.push('sat'); if (key===t) cls.push('today');
+    const cell = el('button',{class:cls.join(' '), 'aria-label':fmtDay(key)+` 予定${list.length}件`, onclick:()=>openDay(key, list)},
+      el('span',{class:'num'}, d.getDate()));
+    list.slice(0,3).forEach(e => cell.append(el('div',{class:'ev'+(isTask(e)?' task':''), style:`border-color:${catOf(e.category).color}`, title:e.title}, cellLabel(e, key))));
+    if (list.length > 3) cell.append(el('div',{class:'more'}, `+${list.length-3}件`));
+    if (list.length) cell.append(el('div',{class:'minis'}, list.slice(0,3).map(e => el('span',{class:'mini',style:`background:${catOf(e.category).color}`}, isTask(e) ? '課題締切' : catOf(e.category).name)), list.length > 3 ? el('span',{class:'mini more-mini'}, '+' + (list.length-3)) : null));
+    if (archOn(key).some(a => a.url)) {
+      cell.append(el('span',{class:'archdot', title:'アーカイブあり'}, '▶'));
+      let mm = cell.querySelector('.minis');
+      if (!mm) { mm = el('div',{class:'minis'}); cell.append(mm); }
+      mm.append(el('span',{class:'mini archmini'}, '▶ 動画'));
+    }
+    grid.append(cell);
+  }
+  cal.append(grid);
+  return cal;
+}
+
+function eventCard(e){
+  const c = catOf(e.category);
+  return el('button',{class:'card', onclick:()=>openDetail(e)},
+    el('span',{class:'bar',style:`background:${c.color}`}),
+    el('div',{style:'min-width:0'},
+      el('div',{class:'t'}, e.title),
+      el('div',{class:'m'}, el('span',{class: isTask(e) ? 'due' : ''}, timeRange(e)), e.place ? el('span',{}, isUrlText(e.place) ? (/zoom/i.test(e.place) ? '💻 Zoom' : '💻 オンライン') : '📍 '+e.place) : null, el('span',{}, c.name),
+      S.me.admin ? el('span',{class:'kibadge'+(e.ki == null ? ' none' : '')}, e.ki == null ? '期未設定（参加者に非表示）' : kiLabel(e.ki)) : null)));
+}
+
+/* アーカイブ */
+function archRow(a){
+  const status = a.url ? '▶ 見る' : a.face ? '対面（アーカイブなし）' : a.team ? '' : '準備中';
+  const cls = 'arow ' + (a.url ? 'play' : (a.face || a.team) ? 'face' : 'wait');
+  const body = [
+    el('span',{class:'d'}, a.day || ''),
+    el('div',{style:'min-width:0'},
+      el('div',{class:'t'}, a.title || a.kind || 'アーカイブ'),
+      el('div',{class:'m'}, fmtDay(a.date), S.me.admin ? '・' + kiLabel(a.ki) : ''),
+      !a.url && a.team ? el('div',{class:'m'}, 'アーカイブはSlackの各チームのチャンネルで確認してください') : null),
+    el('span',{class:'s'}, status)];
+  return a.url ? el('a',{class:cls, href:a.url, target:'_blank', rel:'noopener'}, body) : el('div',{class:cls}, body);
+}
+
+function renderArchive(){
+  if (!S.arch) return el('div',{class:'empty'}, '読み込み中…');
+  const wrap = el('div',{class:'archive'});
+  let ki = S.me.ki;
+  if (S.me.admin) {
+    const kis = [...new Set(S.arch.map(a => a.ki))].sort((a,b) => (b ?? -1) - (a ?? -1));
+    if (!kis.includes(S.archKi)) S.archKi = kis[0] ?? null;
+    ki = S.archKi;
+    if (kis.length) wrap.append(el('div',{class:'filters', style:'margin-bottom:6px'},
+      kis.map(k => el('button',{class:'chip'+(k === ki ? ' on' : ''), onclick:()=>{ S.archKi = k; render(); }}, kiLabel(k)))));
+  }
+  const rows = S.arch.filter(a => a.ki === ki).sort((a,b) => a.date.localeCompare(b.date));
+  if (!rows.length) {
+    wrap.append(el('div',{class:'empty'}, !S.me.admin && S.me.ki === null ? 'あなたの期を確認できませんでした。お手数ですが運営にご連絡ください。' : 'まだアーカイブはありません。'));
+    return wrap;
+  }
+  rows.forEach(a => wrap.append(archRow(a)));
+  return wrap;
+}
+
+/* 月を選ぶ */
+function openMonthPicker(){
+  let y = S.cursor.getFullYear();
+  const now = new Date();
+  const draw = () => showSheet(
+    el('h2',{}, '月を選ぶ'),
+    el('div',{class:'ypick'},
+      el('button',{'aria-label':'前の年', onclick:()=>{ y--; draw(); }}, '‹'),
+      el('b',{}, `${y}年`),
+      el('button',{'aria-label':'次の年', onclick:()=>{ y++; draw(); }}, '›')),
+    el('div',{class:'mpick'}, Array.from({length:12}, (_, i) => {
+      const cls = ['mbtn'];
+      if (y === S.cursor.getFullYear() && i === S.cursor.getMonth()) cls.push('on');
+      if (y === now.getFullYear() && i === now.getMonth()) cls.push('now');
+      return el('button',{class:cls.join(' '), onclick:()=>{ S.cursor = new Date(y, i, 1); closeSheet(); load(); }}, `${i+1}月`);
+    })));
+  draw();
+}
+
+function renderList(){
+  const t = todayStr();
+  const evs = currentEvents().filter(e => (e.endDate || e.date) >= t);
+  if (!evs.length) return el('div',{class:'empty'}, S.error ? '予定を読み込めませんでした。' : 'これからの予定はまだありません。');
+  const wrap = el('div',{class:'list'});
+  const groups = {};
+  evs.forEach(e => (groups[e.date < t ? t : e.date] ||= []).push(e));
+  Object.keys(groups).sort().forEach(k => {
+    const d = parseYmd(k);
+    wrap.append(el('section',{class:'daygroup'},
+      el('h3',{}, el('b',{}, `${d.getMonth()+1}/${d.getDate()}`), `${DOW[d.getDay()]}曜日`, k===t ? '・今日' : ''),
+      groups[k].map(eventCard)));
+  });
+  return wrap;
+}
+
+/* シート */
+let openId = null;
+function showSheet(...kids){ $('#sheet').replaceChildren(el('button',{class:'x','aria-label':'閉じる',onclick:closeSheet},'✕'), ...kids.flat().filter(k => k !== null && k !== undefined && k !== false)); $('#scrim').classList.add('show'); }
+function closeSheet(){ $('#scrim').classList.remove('show'); openId = null; }
+$('#scrim').addEventListener('click', e => { if (e.target.id === 'scrim') closeSheet(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSheet(); });
+
+function openDay(key, list){
+  openId = null;
+  showSheet(
+    el('h2',{}, fmtDay(key)),
+    el('p',{style:'color:var(--sub);font-size:13px;margin:0 0 14px'}, list.length ? `${list.length}件の予定` : '予定はありません'),
+    list.map(eventCard),
+    archOn(key).length ? [el('div',{class:'section-label arch'}, 'アーカイブ'), el('div',{class:'archive'}, archOn(key).map(archRow))] : null);
+}
+
+function gcalLink(e){
+  const d = e.date.replace(/-/g,'');
+  const t = s => s.replace(':','') + '00';
+  let dates;
+  if (e.start) dates = isTask(e) ? `${d}T${t(e.start)}/${d}T${t(e.start)}` : `${d}T${t(e.start)}/${d}T${t(e.end || e.start)}`;
+  else dates = `${d}/${addDays(e.endDate || e.date, 1).replace(/-/g,'')}`;
+  const title = isTask(e) ? `【締切】${e.title}` : e.title;
+  const p = new URLSearchParams({action:'TEMPLATE', text:title, dates, ctz:'Asia/Tokyo', details:e.note||'', location:e.place||''});
+  return 'https:' + SL + 'calendar.google.com/calendar/render?' + p.toString();
+}
+
+function openDetail(e){
+  openId = e.id;
+  const c = catOf(e.category);
+  const zoom = zoomUrl(e);
+  const lecture = e.category === 'lecture';
+  const when = isTask(e) ? `${fmtDay(e.date)} ${e.start ? e.start + 'まで' : '当日中'}` : `${fmtDay(e.date)} ${timeRange(e)}`;
+  const placeBlock = e.place && !isUrlText(e.place) ? (
+    e.category === 'camp'
+      ? el('a',{class:'place-big', href:mapUrl(e.place), target:'_blank', rel:'noopener'},
+          el('span',{class:'pin'},'📍'), el('span',{}, el('b',{}, e.place), el('small',{}, '地図で開く')))
+      : el('a',{href:mapUrl(e.place), target:'_blank', rel:'noopener'}, e.place)
+  ) : null;
+
+  showSheet(
+    el('div',{class:'badge'}, el('span',{class:'dot',style:`background:${c.color}`}), c.name),
+    el('h2',{}, e.title),
+    e.category === 'camp' && placeBlock ? placeBlock : null,
+    el('dl',{class:'kv'},
+      el('dt',{}, isTask(e) ? '締切' : '日時'),
+      el('dd',{}, lecture
+        ? el('button',{class:'when-btn', onclick:()=>openAbsence(e)}, when, el('small',{}, '欠席の場合はタップして申請'))
+        : (isTask(e) ? el('b',{class:'due'}, when) : when)),
+      e.place && e.category !== 'camp' ? [el('dt',{},'場所'), el('dd',{}, isUrlText(e.place) ? linkify(e.place) : placeBlock)] : null),
+    e.note ? [el('div',{class:'section-label'}, lecture ? '講義内容' : (isTask(e) ? '課題の内容' : '詳細')), el('div',{class:'note'}, linkify(e.note))] : null,
+    el('div',{class:'actions'},
+      zoom ? el('a',{class:'btn primary zoom', href:zoom, target:'_blank', rel:'noopener', style:'text-decoration:none'}, 'Zoomに参加する') : null,
+      !isTask(e) ? archOn(e.date).filter(a => a.url).map(a => el('a',{class:'btn primary', href:a.url, target:'_blank', rel:'noopener', style:'text-decoration:none'}, '▶ アーカイブを見る' + (a.day ? `（${a.day}）` : ''))) : null,
+      lecture ? el('button',{class:'btn', onclick:()=>openAbsence(e)}, '欠席を申請する') : null,
+      el('a',{class:'btn' + (isTask(e) && !zoom ? ' primary' : ''), href:gcalLink(e), target:'_blank', rel:'noopener', style:'text-decoration:none'},
+        isTask(e) ? '締切を自分のカレンダーに追加' : '自分のカレンダーに追加')),
+    isTask(e) ? el('p',{class:'hint'}, '自分のGoogleカレンダーに追加すると、締切前にスマホへ通知が届きます。') : null
+  );
+}
+
+/* 欠席申請 */
+function openAbsence(e){
+  openId = null;
+  const name = el('input',{type:'text', maxlength:'40', placeholder:'例）りょうと'}); name.value = LS.get('name','');
+  const reason = el('textarea',{maxlength:'500', placeholder:'例）仕事の都合のため'});
+  const note = el('textarea',{maxlength:'1000', placeholder:'アーカイブ視聴の希望など（任意）', style:'min-height:70px'});
+  const err = el('div',{class:'err'});
+  const btn = el('button',{class:'btn primary', type:'submit'}, '欠席を申請する');
+  const when = `${fmtDay(e.date)} ${timeRange(e)}`;
+  const f = el('form',{},
+    el('div',{class:'note', style:'margin-top:8px'}, e.title, el('br'), when),
+    el('label',{}, 'お名前', el('span',{class:'req'},' *')), name,
+    el('label',{}, '欠席理由', el('span',{class:'req'},' *')), reason,
+    el('label',{}, '連絡事項'), note,
+    err,
+    el('div',{class:'actions'}, btn, el('button',{class:'btn', type:'button', onclick:()=>openDetail(e)}, '戻る')));
+  f.addEventListener('submit', async ev => {
+    ev.preventDefault();
+    if (!name.value.trim()) { err.textContent = 'お名前を入力してください'; return; }
+    if (!reason.value.trim()) { err.textContent = '欠席理由を入力してください'; return; }
+    btn.disabled = true; btn.textContent = '送信中…'; err.textContent = '';
+    try {
+      await api('submitAbsence', {name:name.value, reason:reason.value, note:note.value, title:e.title, date:when});
+      LS.set('name', name.value.trim());
+      showSheet(el('h2',{}, '欠席申請を受け付けました'),
+        el('p',{style:'color:var(--sub);font-size:14px;line-height:1.7'}, `「${e.title}」の欠席申請を運営に送りました。`),
+        el('div',{class:'actions'}, el('button',{class:'btn primary', onclick:closeSheet}, '閉じる')));
+    } catch(x){
+      if (/EXPIRED/.test(x.message)) { S.expired = true; showExpired(); return; }
+      btn.disabled = false; btn.textContent = '欠席を申請する'; err.textContent = x.message || '送信できませんでした。もう一度お試しください。';
+    }
+  });
+  showSheet(el('h2',{}, '欠席申請'), f);
+  setTimeout(() => (name.value ? reason : name).focus(), 50);
+}
+
+function fitCells(grid, weeks){
+  if (window.innerWidth <= 640) { document.documentElement.style.removeProperty('--cellh'); return; }
+  const top = grid.getBoundingClientRect().top + window.scrollY;
+  const h = Math.max(108, Math.floor((window.innerHeight - top - 24) / weeks));
+  document.documentElement.style.setProperty('--cellh', h + 'px');
+}
+let rsT; window.addEventListener('resize', () => { clearTimeout(rsT); rsT = setTimeout(() => { if (S.view === 'month' && !S.loading) render(); }, 200); });
+
+
+/* ========== アクション（アクションシートの記入） ========== */
+const ACTION_VIDEO_URL = ''; // 書き方動画のURLは、カレンダー管理の「アプリ設定」タブに入れる（ここは空のまま）
+const A = { meta:null, week:null, n:null, pid:LS.get('act_pid',''), loading:false, err:'' };
+
+function applyActionOpen(r){
+  A.meta = r.meta;
+  if (A.meta.admin && !A.pid) { A.week = null; }
+  else if (!A.meta.admin && !A.meta.person) { A.week = null; A.err = 'あなたのアクションシートが見つかりませんでした。運営にご連絡ください。'; }
+  else if (r.week) { A.week = r.week; A.n = r.week.n; }
+}
+// 予定を出したあと、裏でアクションタブの中身を先に読んでおく（タブを開いた瞬間に出すため）
+function prefetchAction(){
+  if (A.meta || A.pre || A.loading) return;
+  A.pre = api('getActionOpen', null, A.pid || null)
+    .then(r => { if (!A.meta) { applyActionOpen(r); if (S.view === 'action') render(); } })
+    .catch(() => {})
+    .finally(() => { A.pre = null; });
+}
+async function loadAction(n){
+  A.loading = true; A.err = ''; render();
+  try {
+    if (A.pre) await A.pre;
+    if (!A.meta) applyActionOpen(await api('getActionOpen', n || null, A.pid || null));
+    else if (A.meta.admin && !A.pid) { A.week = null; }
+    else if (!A.meta.admin && !A.meta.person) { A.week = null; A.err = 'あなたのアクションシートが見つかりませんでした。運営にご連絡ください。'; }
+    else if (!A.week || n) { A.week = await api('getActionWeek', n || null, A.meta.admin ? A.pid : null); A.n = A.week.n; }
+  } catch(e){
+    if (/EXPIRED/.test(e.message)) { S.expired = true; showExpired(); return; }
+    A.err = e.message || '読み込めませんでした。';
+  }
+  A.loading = false; render();
+}
+
+const fmtMd = s => { if (!s) return ''; const d = parseYmd(s); return `${d.getMonth()+1}/${d.getDate()}`; };
+
+function aField(f, value, opt = {}){
+  const w = A.week, ro = w.readOnly;
+  const tag = opt.multi ? 'textarea' : 'input';
+  const attrs = {class:'af-in', placeholder: ro ? '' : (opt.ph || '')};
+  if (!opt.multi) attrs.type = opt.type || 'text';
+  if (opt.type === 'number') { attrs.inputmode = 'numeric'; attrs.min = '0'; }
+  if (ro) attrs.disabled = 'disabled';
+  const inp = el(tag, attrs);
+  inp.value = value || '';
+  const box = el('div',{class:'af' + (inp.value ? ' filled' : '') + (opt.cls ? ' ' + opt.cls : '')},
+    opt.label ? el('label',{class:'af-l'}, opt.label) : null, inp, el('div',{class:'af-s'}));
+  if (opt.multi) { const fit = () => { inp.style.height = 'auto'; inp.style.height = Math.max(44, inp.scrollHeight + 2) + 'px'; }; inp.addEventListener('input', fit); setTimeout(fit, 0); }
+  let saved = inp.value;
+  inp.addEventListener('input', () => box.classList.toggle('filled', !!inp.value.trim()));
+  inp.addEventListener('change', () => { if (inp.value !== saved) saveField(f, inp.value, box, () => { saved = inp.value; }, () => { inp.value = saved; box.classList.toggle('filled', !!saved); }); });
+  return box;
+}
+
+function aDone(f, value){
+  const ro = A.week.readOnly;
+  const box = el('div',{class:'done' + (value ? ' filled' : '')});
+  const opts = ['実行','未実行'];
+  if (value === '一部') opts.splice(1, 0, '一部');
+  const draw = v => box.replaceChildren(...opts.map(o => el('button',{type:'button', class:'dbtn' + (v === o ? ' on ' + (o === '実行' ? 'yes' : 'no') : ''), disabled: ro ? 'disabled' : null,
+    onclick:() => { const nv = v === o ? '' : o; draw(nv); box.classList.toggle('filled', !!nv); saveField(f, nv, box, () => { value = nv; }, () => { draw(value); box.classList.toggle('filled', !!value); }); }}, o)), el('div',{class:'af-s'}));
+  draw(value);
+  return box;
+}
+
+async function saveField(f, value, box, ok, ng){
+  const s = box.querySelector('.af-s');
+  s.textContent = '保存中…'; s.className = 'af-s ing';
+  try {
+    const r = await api('saveActionField', A.n, f, value);
+    ok(); s.textContent = '保存しました'; s.className = 'af-s ok';
+    setTimeout(() => { if (s.textContent === '保存しました') s.textContent = ''; }, 1800);
+    if (r && A.week) { A.week.rate = r.rate; const rt = document.querySelector('#actRate'); if (rt) rt.textContent = r.rate || '―'; }
+  } catch(e){
+    if (/EXPIRED/.test(e.message)) { S.expired = true; showExpired(); return; }
+    ng(); s.textContent = e.message || '保存できませんでした'; s.className = 'af-s bad';
+  }
+}
+
+function renderAction(){
+  const wrap = el('div',{class:'act'});
+  if (A.meta && A.meta.admin) {
+    const sel = el('select',{class:'act-person', onchange:e => { A.pid = e.target.value; LS.set('act_pid', A.pid); A.meta && loadAction(A.n); }},
+      el('option',{value:''}, '参加者を選ぶ'),
+      A.meta.people.map(p => el('option',{value:p.id, selected: p.id === A.pid ? 'selected' : null}, `${p.id}　${p.name}`)));
+    wrap.append(el('div',{class:'act-admin'}, sel, el('span',{}, '運営は見るだけです')));
+  }
+  if (A.loading && !A.week) { wrap.append(el('div',{class:'empty'}, '読み込み中…')); return wrap; }
+  if (A.err) { wrap.append(el('div',{class:'empty'}, A.err)); return wrap; }
+  if (!A.week) { wrap.append(el('div',{class:'empty'}, A.meta && A.meta.admin ? '見たい参加者を選んでください。' : '読み込み中…')); return wrap; }
+  const w = A.week;
+  const go = n => { if (n >= 1 && n <= w.weeks && !A.loading) loadAction(n); };
+  wrap.append(el('div',{class:'act-nav'},
+    el('button',{class:'iconbtn', 'aria-label':'前の週', disabled: w.n <= 1 ? 'disabled' : null, onclick:() => go(w.n - 1)}, '‹'),
+    el('div',{class:'act-wk'},
+      el('b',{}, `WEEK${w.n}`),
+      el('small',{}, [w.from ? `${fmtMd(w.from)}〜${fmtMd(w.to)}` : '', w.period ? `（${w.period}）` : ''].join(''))),
+    el('button',{class:'iconbtn', 'aria-label':'次の週', disabled: w.n >= w.weeks ? 'disabled' : null, onclick:() => go(w.n + 1)}, '›'),
+    w.n !== w.cur ? el('button',{class:'btn sm', onclick:() => go(w.cur)}, '今週') : el('span',{class:'act-now'}, '今週')));
+  if (A.loading) wrap.append(el('div',{class:'act-loading'}, '読み込み中…'));
+  if (w.readOnly) wrap.append(el('div',{class:'act-ro'}, `${w.person.id}　${w.person.name} のアクションシート（見るだけ）`));
+
+  // 今週のGOAL
+  wrap.append(el('section',{class:'asec'},
+    el('h3',{}, '今週のGOAL'),
+    aField('goalQual', w.goalQual, {label:'定性', multi:true}),
+    aField('goalQuant', w.goalQuant, {label:'定量', multi:true})));
+
+  // 戦略とアクション
+  const mk = ['❶','❷','❸'];
+  w.strategies.forEach((st, i) => {
+    const sec = el('section',{class:'asec strat'},
+      el('h3',{}, el('span',{class:'mk'}, mk[i]), '戦略'),
+      aField('s' + i, st.name, {}));
+    st.actions.forEach((a, j) => {
+      const p = `a${i}_${j}_`;
+      sec.append(el('div',{class:'acard'},
+        el('div',{class:'acard-h'}, `アクション ${j + 1}`),
+        aField(p + 'act', a.act, {label:'アクション（100%コントロール可能）', multi:true}),
+        el('div',{class:'arow2'},
+          aField(p + 'due', a.due, {label:'期日', type:'date', cls:'due'}),
+          aField(p + 'expect', a.expect, {label:'見込み成果（成果指標）', ph:'例）体験 3件'})),
+        aDone(p + 'done', a.done)));
+    });
+    wrap.append(sec);
+  });
+
+  // 実行率・課題
+  wrap.append(el('section',{class:'asec'},
+    el('h3',{}, '振り返り'),
+    aField('got', w.got, {label:'獲得した成果（定性・定量）', multi:true}),
+    aField('good', w.good, {label:'GOOD', multi:true}),
+    aField('more', w.more, {label:'MORE', multi:true}),
+    el('div',{class:'rate'}, el('span',{}, '週の実行率'), el('b',{id:'actRate'}, w.rate || '―')),
+    aField('surf', w.surf, {label:'表面課題', multi:true}),
+    aField('root', w.root, {label:'本質課題', multi:true})));
+
+  // 今週の実績
+  wrap.append(el('section',{class:'asec'},
+    el('h3',{}, '今週の実績', el('small',{}, '※0件も「0」と入力')),
+    el('div',{class:'nums'}, ['カジュアル','体験','体験（直接）','成約','金額（円）'].map((l, i) => aField('num' + i, w.nums[i], {label:l, type:'number', ph:'0'})))));
+
+  // 書き方動画（一番下）
+  const vurl = (A.meta && A.meta.videoUrl) || ACTION_VIDEO_URL;
+  if (vurl) wrap.append(el('a',{class:'act-video', href:vurl, target:'_blank', rel:'noopener'}, '▶ アクションシートの書き方（動画）'));
+  return wrap;
+}
+
+/* 操作 */
+$('#prev').onclick = () => { S.cursor = new Date(S.cursor.getFullYear(), S.cursor.getMonth()-1, 1); load(); };
+$('#next').onclick = () => { S.cursor = new Date(S.cursor.getFullYear(), S.cursor.getMonth()+1, 1); load(); };
+$('#monthLabel').onclick = () => { if (S.view === 'month') openMonthPicker(); };
+$('#todayBtn').onclick = () => { const n=new Date(); S.cursor = new Date(n.getFullYear(), n.getMonth(), 1); load(); };
+document.querySelectorAll('.seg button').forEach(b => b.onclick = () => { S.view = S.calView = b.dataset.view; load(); });
+document.querySelectorAll('#tabbar button').forEach(b => b.onclick = () => {
+  const tb = b.dataset.tab;
+  if (tb === 'action') { S.view = 'action'; if (!A.week && !A.loading) loadAction(); else render(); return; }
+  S.view = tb === 'archive' ? 'archive' : (S.calView || 'month'); load();
+});
+
+/* ========== ログイン（GitHub Pages版で追加。仕組みは今のアプリと同じ） ========== */
+function gate(id){
+  ['g-loading','g-login','g-denied','g-pending'].forEach(g => $('#'+g).classList.toggle('on', g === id));
+}
+function setDev(v){ try { v ? localStorage.setItem(DEV_STORE, v) : localStorage.removeItem(DEV_STORE); } catch(_) {} }
+function resetData(){
+  cache.clear();
+  S.byRange = {}; S.fresh = {}; S.arch = null; S.me = {admin:false, ki:null}; S.booted = false; S.expired = false;
+  A.meta = null; A.week = null; A.n = null; A.err = '';
+}
+let gisReady = false;
+function startLogin(msg){
+  setDev(''); KEY = ''; resetData();
+  $('#g-err').textContent = msg || '';
+  gate('g-login');
+  if (gisReady) return;
+  const s = document.createElement('script');
+  s.src = 'https://accounts.google.com/gsi/client'; s.async = true;
+  s.onload = () => {
+    gisReady = true;
+    google.accounts.id.initialize({ client_id: CLIENT_ID, callback: onCredential, ux_mode: 'popup', itp_support: true, auto_select: false });
+    google.accounts.id.renderButton($('#g-btn'), { theme:'outline', size:'large', shape:'pill', text:'signin_with', locale:'ja', width:280 });
+  };
+  s.onerror = () => { $('#g-err').textContent = 'ログイン画面を読み込めませんでした。通信状況を確認して、再読み込みしてください。'; };
+  document.head.appendChild(s);
+}
+function onCredential(res){
+  $('#g-err').textContent = '';
+  gate('g-loading');
+  post({ action:'login', credential: res.credential }).then(r => {
+    if (r.ok) { setDev(r.device); KEY = r.device; resetData(); gate(''); load(true); }
+    else if (r.reason === 'pending') { setDev(r.device); KEY = r.device; showPending(r); }
+    else if (r.reason === 'not_registered') { $('#g-demail').textContent = r.email; gate('g-denied'); }
+    else startLogin(r.message || 'ログインできませんでした。もう一度お試しください。');
+  }).catch(() => startLogin('通信に失敗しました。もう一度お試しください。'));
+}
+function showPending(r){
+  $('#g-pname').textContent = r.name || '';
+  $('#g-pemail').textContent = r.email || '';
+  gate('g-pending');
+}
+function gateFail(r){
+  S.loading = false;
+  if (r.reason === 'pending') { cache.clear(); showPending(r); }
+  else if (r.reason === 'revoked') startLogin('もう一度ログインしてください。');
+  else { notice(r.message || '予定を読み込めませんでした。通信状況を確認して、もう一度開いてください。'); render(); }
+}
+function switchAccount(){ try { google.accounts.id.disableAutoSelect(); } catch(_) {} startLogin(''); }
+$('#g-again').onclick = switchAccount;
+$('#g-again2').onclick = switchAccount;
+
+if (KEY) { gate(''); load(); } else startLogin('');
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible') return;
+  if ($('#g-pending').classList.contains('on')) { gate('g-loading'); S.booted = false; load(true); return; }
+  load(true);
+});
+setInterval(() => { if (document.visibilityState === 'visible') load(true); }, 300000);
+
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+})();
+</script>
+</body>
+</html>
