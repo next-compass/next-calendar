@@ -1,7 +1,8 @@
 // 試作版のサービスワーカー：画面のファイルを端末に保存して、開いた瞬間に出す。
 // 裏で最新を取りに行き、中身が変わっていたら画面に知らせる（開いた直後なら画面がそのまま入れ替わる）。
 // データ（予定など）はここでは保存しない。
-const CACHE = 'next-beta-v6';
+const CACHE = 'next-beta-v7';
+const FONTS = 'next-fonts';
 self.addEventListener('install', (e) => { self.skipWaiting(); e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['./', './app.html', './manifest.json']))); });
 self.addEventListener('activate', (e) => e.waitUntil(
   caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE && k.startsWith('next-beta')).map((k) => caches.delete(k)))).then(() => self.clients.claim())
@@ -10,6 +11,16 @@ self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
+  if (url.hostname === 'fonts.googleapis.com' || url.hostname === 'fonts.gstatic.com') { // 文字の形：保存してあればそれを使う
+    e.respondWith(caches.open(FONTS).then(async (c) => {
+      const hit = await c.match(req);
+      if (hit) return hit;
+      const r = await fetch(req);
+      if (r.ok || r.type === 'opaque') c.put(req, r.clone()).catch(() => {});
+      return r;
+    }));
+    return;
+  }
   if (url.origin !== location.origin || !url.pathname.startsWith(new URL('./', self.registration.scope).pathname)) return;
   const nav = req.mode === 'navigate', key = nav ? (/app\.html$/.test(url.pathname) ? './app.html' : './') : req;
   e.respondWith(caches.open(CACHE).then(async (c) => {
