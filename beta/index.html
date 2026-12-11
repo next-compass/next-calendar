@@ -3,9 +3,10 @@
 <head>
 <meta charset="utf-8">
 <base target="_top">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>NEXT イベントカレンダー（試作版）</title>
-<meta name="theme-color" content="#17181c">
+<meta name="theme-color" content="#f5f2ec">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="NEXT β">
@@ -204,7 +205,7 @@ main.scroll{overflow:auto}
 .grid{flex:1;min-height:0;grid-auto-rows:minmax(0,1fr)}
 .cell{min-height:0!important;overflow:hidden}
 @media(max-width:640px){
-  .wrap{padding:6px 6px 4px;padding-top:calc(30px + env(safe-area-inset-top))}
+  .wrap{padding:6px 6px 4px;padding-top:calc(6px + env(safe-area-inset-top))}
   header{margin-bottom:2px}
   .logo{font-size:18px}
   .toolbar{margin-bottom:4px}
@@ -466,7 +467,27 @@ function currentRange(){ return S.view === 'month' ? monthRange(S.cursor) : upco
 function winRange(){ const n = new Date(); return [ymd(new Date(n.getFullYear(), n.getMonth()-2, 1 - 7)), ymd(new Date(n.getFullYear(), n.getMonth()+7, 1 + 14))]; }
 const inWin = (from, to) => !!S.win && S.win.from <= from && to <= S.win.to;
 const fromWin = (from, to) => S.win.events.filter(e => e.date < to && (e.endDate || e.date) >= from);
-function rangeEvents(from, to){ return inWin(from, to) ? fromWin(from, to) : S.byRange[from+'_'+to]; }
+function rangeEvents(from, to){ const k = from+'_'+to; if (S.fresh[k] && S.byRange[k]) return S.byRange[k]; return inWin(from, to) ? fromWin(from, to) : S.byRange[k]; }
+function setMe(res){
+  S.me = {admin: !!res.admin, ki: res.ki == null ? null : res.ki}; cache.set('me', S.me);
+  notice(S.me.admin || S.me.ki !== null ? '' : 'あなたの期を確認できませんでした。お手数ですが運営にご連絡ください。');
+}
+function showFresh(){
+  if (S.view === 'action' || S.loading) return;
+  render();
+  if (openId) { const e = currentEvents().find(x => x.id === openId); e ? openDetail(e) : closeSheet(); }
+}
+// 2か月前〜6か月先をまとめて裏で読む（表示は待たせない。終わったら月の切り替えが待ちなしになる）
+let winP = null;
+function loadWin(){
+  if (winP) return winP;
+  const [wf, wt] = winRange();
+  winP = api('getEvents', wf, wt)
+    .then(res => { S.win = { from: wf, to: wt, events: res.events || [] }; S.winFresh = true; cache.set('win', S.win); setMe(res); showFresh(); })
+    .catch(e => { if (/EXPIRED/.test(e.message)) { S.expired = true; showExpired(); } })
+    .finally(() => { winP = null; });
+  return winP;
+}
 
 async function load(force){
   if (S.expired || !KEY) return;
@@ -478,40 +499,37 @@ async function load(force){
   }
   if (!rangeEvents(from, to)) { const saved = (cache.get('ev') || {})[key]; if (saved) S.byRange[key] = saved; }
   const have = !!rangeEvents(from, to);
-  const fresh = inWin(from, to) ? S.winFresh : S.fresh[key];
+  const [wf, wt] = winRange(), inside = wf <= from && to <= wt;
+  const fresh = S.fresh[key] || (inWin(from, to) && S.winFresh);
   if (have && fresh && !force) { render(); return; }
+  if (!S.booted && S.booting) { S.loading = !have; render(); return; } // 最初の読み込みの途中。終わったときに表示する
   S.loading = !have; S.error = false; render();
-  const [wf, wt] = winRange();
-  const wantWin = !S.booted || (wf <= from && to <= wt);
-  if (wantWin && S.winBusy) return; // まとめ読みの途中なら、それが終わったときに表示する（二重に読まない）
-  if (wantWin) S.winBusy = true;
   try {
-    let res;
-    if (!S.booted) {
-      res = await post({ action:'boot', device: KEY, from: wf, to: wt });
-      if (!res || !res.ok) { S.winBusy = false; gateFail(res || {}); return; }
+    let res = null;
+    if (!S.booted) { // 最初は今見ている月だけを読む（速く出すため）
+      S.booting = true;
+      res = await post({ action:'boot', device: KEY, from, to }).finally(() => { S.booting = false; });
+      if (!res || !res.ok) { gateFail(res || {}); return; }
       S.booted = true; gate('');
       S.arch = res.archives || []; cache.set('arch', S.arch);
-      setTimeout(prefetchAction, 300);
+      setTimeout(() => { if (!S.winFresh) loadWin(); prefetchAction(); }, 200);
+    } else if (inside && have) { // 手元にある月：裏でまとめて最新にする
+      await Promise.all([loadWin(), loadArch(force)]);
     } else {
-      [res] = await Promise.all([wantWin ? api('getEvents', wf, wt) : api('getEvents', from, to), loadArch(force)]);
+      [res] = await Promise.all([api('getEvents', from, to), loadArch(force)]);
+      if (inside && !S.winFresh) loadWin();
     }
-    if (wantWin) { S.win = { from: wf, to: wt, events: res.events || [] }; S.winFresh = true; cache.set('win', S.win); }
-    else { S.byRange[key] = res.events || []; S.fresh[key] = true; cacheEvents(key, S.byRange[key]); }
-    S.me = {admin: !!res.admin, ki: res.ki == null ? null : res.ki}; cache.set('me', S.me);
-    notice(S.me.admin || S.me.ki !== null ? '' : 'あなたの期を確認できませんでした。お手数ですが運営にご連絡ください。');
+    if (res) { S.byRange[key] = res.events || []; S.fresh[key] = true; cacheEvents(key, S.byRange[key]); setMe(res); }
   } catch(e){
-    if (/EXPIRED/.test(e.message)) { S.winBusy = false; S.expired = true; showExpired(); return; }
+    if (/EXPIRED/.test(e.message)) { S.expired = true; showExpired(); return; }
     S.error = !rangeEvents(from, to);
     notice(S.error ? '予定を読み込めませんでした。通信状況を確認して、もう一度開いてください。' : '最新の予定を読み込めませんでした。前回の内容を表示しています。');
   }
   S.loading = false;
-  if (wantWin) S.winBusy = false;
   if (S.view === 'action') return;
   const [f2, t2] = currentRange(); // 読み込み中に別の月へ移っていたら、その月も読む
   if ((f2 !== from || t2 !== to) && !rangeEvents(f2, t2)) { load(); return; }
-  render();
-  if (openId) { const e = currentEvents().find(x => x.id === openId); e ? openDetail(e) : closeSheet(); }
+  showFresh();
 }
 
 async function loadArch(force){
@@ -978,7 +996,7 @@ function gate(id){
 function setDev(v){ try { v ? localStorage.setItem(DEV_STORE, v) : localStorage.removeItem(DEV_STORE); } catch(_) {} }
 function resetData(){
   cache.clear();
-  S.byRange = {}; S.fresh = {}; S.win = null; S.winFresh = false; S.winBusy = false; S.arch = null; S.me = {admin:false, ki:null}; S.booted = false; S.expired = false;
+  S.byRange = {}; S.fresh = {}; S.win = null; S.winFresh = false; S.booting = false; S.arch = null; S.me = {admin:false, ki:null}; S.booted = false; S.expired = false;
   A.meta = null; A.week = null; A.n = null; A.err = ''; A.wk = {}; A.dirty = {};
 }
 let gisReady = false;
@@ -1030,7 +1048,12 @@ document.addEventListener('visibilitychange', () => {
 });
 setInterval(() => { if (document.visibilityState === 'visible') load(true); }, 300000);
 
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+  // 画面の新しい版が届いたとき、開いた直後でまだ触っていなければ、その場で入れ替える
+  let touched = false; ['pointerdown','keydown'].forEach(t => addEventListener(t, () => { touched = true; }, { once: true, capture: true }));
+  navigator.serviceWorker.addEventListener('message', ev => { if (ev.data === 'next-updated' && !touched && performance.now() < 15000) location.reload(); });
+}
 })();
 </script>
 </body>

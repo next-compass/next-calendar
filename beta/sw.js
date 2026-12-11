@@ -1,7 +1,7 @@
-// 試作版のサービスワーカー：画面のファイルを端末に保存しておく。
-// 開くときはまず最新を取りに行き（2秒まで待つ）、間に合わないときや電波がないときは保存した画面を出す。
+// 試作版のサービスワーカー：画面のファイルを端末に保存して、開いた瞬間に出す。
+// 裏で最新を取りに行き、中身が変わっていたら画面に知らせる（開いた直後なら画面がそのまま入れ替わる）。
 // データ（予定など）はここでは保存しない。
-const CACHE = 'next-beta-v2';
+const CACHE = 'next-beta-v3';
 self.addEventListener('install', (e) => { self.skipWaiting(); e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['./', './manifest.json']))); });
 self.addEventListener('activate', (e) => e.waitUntil(
   caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE && k.startsWith('next-beta')).map((k) => caches.delete(k)))).then(() => self.clients.claim())
@@ -11,13 +11,18 @@ self.addEventListener('fetch', (e) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== location.origin || !url.pathname.startsWith(new URL('./', self.registration.scope).pathname)) return;
-  const key = req.mode === 'navigate' ? './' : req;
+  const nav = req.mode === 'navigate', key = nav ? './' : req;
   e.respondWith(caches.open(CACHE).then(async (c) => {
-    const net = fetch(req, { cache: 'no-cache' }).then((r) => { if (r.ok) c.put(key, r.clone()); return r; });
     const hit = await c.match(key, { ignoreSearch: true });
-    if (!hit) return net;
-    e.waitUntil(net.catch(() => {}));
-    const late = new Promise((ok) => setTimeout(() => ok(hit), 2000));
-    return Promise.race([net.catch(() => hit), late]);
+    const net = fetch(req, { cache: 'no-cache' }).then(async (r) => {
+      if (!r.ok) return r;
+      if (nav && hit) {
+        const [a, b] = await Promise.all([hit.clone().text(), r.clone().text()]);
+        if (a !== b) { await c.put(key, r.clone()); (await self.clients.matchAll({ type: 'window' })).forEach((cl) => cl.postMessage('next-updated')); }
+      } else await c.put(key, r.clone());
+      return r;
+    });
+    if (hit) { e.waitUntil(net.catch(() => {})); return hit; }
+    return net;
   }));
 });
