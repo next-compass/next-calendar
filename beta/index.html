@@ -510,9 +510,9 @@ async function load(force){
       S.booting = true;
       res = await post({ action:'boot', device: KEY, from, to }).finally(() => { S.booting = false; });
       if (!res || !res.ok) { gateFail(res || {}); return; }
-      S.booted = true; gate('');
+      S.booted = true; gate(''); prefetchAction();
       S.arch = res.archives || []; cache.set('arch', S.arch);
-      setTimeout(() => { if (!S.winFresh) loadWin(); prefetchAction(); }, 200);
+      setTimeout(() => { if (!S.winFresh) loadWin(); }, 200);
     } else if (inside && have) { // 手元にある月：裏でまとめて最新にする
       await Promise.all([loadWin(), loadArch(force)]);
     } else {
@@ -834,17 +834,35 @@ function goWeek(n){
   fetchWeek(n).then(f => { if (A.n === n && S.view === 'action' && !typing()) { A.week = f; render(); } }).catch(() => {}); // 裏で最新に入れ替える
 }
 
+let actT;
+function refreshActCache(n){ // 書いた内容を、次に開いたときにも出せるよう裏で覚え直す
+  clearTimeout(actT);
+  actT = setTimeout(() => fetchWeek(n).then(w => { if (w.n === w.cur && A.meta) cache.set('act', { pid: A.pid || '', meta: A.meta, week: w }); }).catch(() => {}), 1500);
+}
+function saveActCache(){ if (KEY && !S.expired && A.meta && A.week && A.week.n === A.week.cur) cache.set('act', { pid: A.pid || '', meta: A.meta, week: A.week }); }
+// 前回の今週分があれば、まずそれを出す（裏で最新に入れ替える）
+function restoreAct(){
+  if (A.meta) return;
+  const c = cache.get('act');
+  if (!c || c.pid !== (A.pid || '') || !c.week) return;
+  const t = todayStr(); if (c.week.from && c.week.to && !(c.week.from <= t && t <= c.week.to)) return; // 週が変わっていたら使わない
+  A.meta = c.meta; A.week = c.week; A.n = c.week.n; A.stale = true;
+}
 function applyActionOpen(r){
+  if (A.stale && A.week && A.n !== A.week.cur) { A.meta = r.meta; A.stale = false; if (r.week) rememberWeek(r.week); return; } // 別の週を見ている間に届いたら、今週分は覚えるだけ
+  if (A.stale && typing()) { A.meta = r.meta; A.stale = false; if (r.week) rememberWeek(r.week); return; } // 入力中は入れ替えない
+  A.stale = false;
   A.meta = r.meta;
   if (A.meta.admin && !A.pid) { A.week = null; }
   else if (!A.meta.admin && !A.meta.person) { A.week = null; A.err = 'あなたのアクションシートが見つかりませんでした。運営にご連絡ください。'; }
   else if (r.week) { A.week = r.week; A.n = r.week.n; rememberWeek(r.week); setTimeout(prefetchWeeks, 0); }
+  saveActCache();
 }
 // 予定を出したあと、裏でアクションタブの中身を先に読んでおく（タブを開いた瞬間に出すため）
 function prefetchAction(){
-  if (A.meta || A.pre || A.loading) return;
+  if ((A.meta && !A.stale) || A.pre || A.loading || !KEY) return;
   A.pre = api('getActionOpen', null, A.pid || null)
-    .then(r => { if (!A.meta) { applyActionOpen(r); if (S.view === 'action') render(); } })
+    .then(r => { if (!KEY) return; if (!A.meta || A.stale) { applyActionOpen(r); if (S.view === 'action' && !typing()) render(); } })
     .catch(() => {})
     .finally(() => { A.pre = null; });
 }
@@ -855,7 +873,7 @@ async function loadAction(n){
     if (!A.meta) applyActionOpen(await api('getActionOpen', n || null, A.pid || null));
     else if (A.meta.admin && !A.pid) { A.week = null; }
     else if (!A.meta.admin && !A.meta.person) { A.week = null; A.err = 'あなたのアクションシートが見つかりませんでした。運営にご連絡ください。'; }
-    else if (!A.week || n) { A.week = await api('getActionWeek', n || null, A.meta.admin ? A.pid : null); A.n = A.week.n; rememberWeek(A.week); }
+    else if (!A.week || n) { A.week = await api('getActionWeek', n || null, A.meta.admin ? A.pid : null); A.n = A.week.n; rememberWeek(A.week); saveActCache(); }
   } catch(e){
     if (/EXPIRED/.test(e.message)) { S.expired = true; showExpired(); return; }
     A.err = e.message || '読み込めませんでした。';
@@ -899,7 +917,7 @@ async function saveField(f, value, box, ok, ng){
   s.textContent = '保存中…'; s.className = 'af-s ing';
   try {
     const r = await api('saveActionField', A.n, f, value);
-    ok(); A.dirty[wkKey(A.n)] = true; s.textContent = '保存しました'; s.className = 'af-s ok';
+    ok(); A.dirty[wkKey(A.n)] = true; refreshActCache(A.n); s.textContent = '保存しました'; s.className = 'af-s ok';
     setTimeout(() => { if (s.textContent === '保存しました') s.textContent = ''; }, 1800);
     if (r && A.week) { A.week.rate = r.rate; const rt = document.querySelector('#actRate'); if (rt) rt.textContent = r.rate || '―'; }
   } catch(e){
@@ -1040,7 +1058,7 @@ function switchAccount(){ try { google.accounts.id.disableAutoSelect(); } catch(
 $('#g-again').onclick = switchAccount;
 $('#g-again2').onclick = switchAccount;
 
-if (KEY) { gate(''); load(); } else startLogin('');
+if (KEY) { gate(''); restoreAct(); load(); prefetchAction(); } else startLogin('');
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') return;
   if ($('#g-pending').classList.contains('on')) { gate('g-loading'); S.booted = false; load(true); return; }
