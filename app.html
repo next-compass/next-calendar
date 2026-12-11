@@ -913,14 +913,23 @@ function aDone(f, value){
   return box;
 }
 
+// 保存できた内容を、手元の週データにも書き込む（読み直しの通信をしないため）
+function setWeekField(w, f, v){
+  let m;
+  if ((m = f.match(/^num(\d)$/))) w.nums[+m[1]] = v;
+  else if ((m = f.match(/^s(\d)$/))) w.strategies[+m[1]].name = v;
+  else if ((m = f.match(/^a(\d)_(\d)_(act|due|expect|done)$/))) w.strategies[+m[1]].actions[+m[2]] = Object.assign({}, w.strategies[+m[1]].actions[+m[2]], { [m[3]]: v });
+  else w[f] = v;
+}
 async function saveField(f, value, box, ok, ng){
+  const w0 = A.week, n0 = A.n;
   const s = box.querySelector('.af-s');
   s.textContent = '保存中…'; s.className = 'af-s ing';
   try {
-    const r = await api('saveActionField', A.n, f, value);
-    ok(); A.dirty[wkKey(A.n)] = true; refreshActCache(A.n); s.textContent = '保存しました'; s.className = 'af-s ok';
+    const r = await api('saveActionField', n0, f, value);
+    ok(); try { setWeekField(w0, f, value); if (r) w0.rate = r.rate; if (A.wk[wkKey(n0)] && A.wk[wkKey(n0)] !== w0) A.dirty[wkKey(n0)] = true; if (KEY && !S.expired && w0.n === w0.cur && A.meta) cache.set('act', { pid: A.pid || '', meta: A.meta, week: w0 }); } catch(_) { A.dirty[wkKey(n0)] = true; } s.textContent = '保存しました'; s.className = 'af-s ok';
     setTimeout(() => { if (s.textContent === '保存しました') s.textContent = ''; }, 1800);
-    if (r && A.week) { A.week.rate = r.rate; const rt = document.querySelector('#actRate'); if (rt) rt.textContent = r.rate || '―'; }
+    if (r && A.week === w0) { const rt = document.querySelector('#actRate'); if (rt) rt.textContent = r.rate || '―'; }
   } catch(e){
     if (/EXPIRED/.test(e.message)) { S.expired = true; showExpired(); return; }
     ng(); s.textContent = e.message || '保存できませんでした'; s.className = 'af-s bad';
