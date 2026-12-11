@@ -89,10 +89,15 @@ function api(body){
   return fetch(EXEC, { method: 'POST', body: JSON.stringify(body) }).then(function(r){ return r.json(); });
 }
 
+// 画面本体（app.html）を枠の中に出す。予定などのデータは画面本体が直接取りに行く
 function preload(dev){
-  var u = EXEC + '?d=' + encodeURIComponent(dev);
-  if ($('app').getAttribute('src') !== u) $('app').src = u;
+  if ($('app').getAttribute('src') !== 'app.html') $('app').src = 'app.html';
 }
+// 画面本体から「ログインが必要」「承認待ち」を知らせてもらうための窓口
+window.nextHost = {
+  login: function(msg){ startLogin(msg); },
+  pending: function(r){ showPending(r); }
+};
 
 function openApp(dev){
   preload(dev);
@@ -146,7 +151,7 @@ $('again2').onclick = switchAccount;
 function check(){
   var dev = getDev();
   if (!dev) { startLogin(''); return; }
-  preload(dev);
+  if (!$('pending').classList.contains('show')) { openApp(dev); return; } // ログイン済みなら待たずに画面を出す（確認は画面本体がする）
   api({ action: 'check', device: dev }).then(function(r){
     if (r.ok) openApp(dev);
     else if (r.reason === 'pending') showPending(r);
