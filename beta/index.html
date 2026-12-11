@@ -204,7 +204,7 @@ main.scroll{overflow:auto}
 .grid{flex:1;min-height:0;grid-auto-rows:minmax(0,1fr)}
 .cell{min-height:0!important;overflow:hidden}
 @media(max-width:640px){
-  .wrap{padding:6px 6px 4px;padding-top:calc(6px + env(safe-area-inset-top))}
+  .wrap{padding:6px 6px 4px;padding-top:calc(30px + env(safe-area-inset-top))}
   header{margin-bottom:2px}
   .logo{font-size:18px}
   .toolbar{margin-bottom:4px}
@@ -483,11 +483,13 @@ async function load(force){
   S.loading = !have; S.error = false; render();
   const [wf, wt] = winRange();
   const wantWin = !S.booted || (wf <= from && to <= wt);
+  if (wantWin && S.winBusy) return; // まとめ読みの途中なら、それが終わったときに表示する（二重に読まない）
+  if (wantWin) S.winBusy = true;
   try {
     let res;
     if (!S.booted) {
       res = await post({ action:'boot', device: KEY, from: wf, to: wt });
-      if (!res || !res.ok) { gateFail(res || {}); return; }
+      if (!res || !res.ok) { S.winBusy = false; gateFail(res || {}); return; }
       S.booted = true; gate('');
       S.arch = res.archives || []; cache.set('arch', S.arch);
       setTimeout(prefetchAction, 300);
@@ -499,11 +501,12 @@ async function load(force){
     S.me = {admin: !!res.admin, ki: res.ki == null ? null : res.ki}; cache.set('me', S.me);
     notice(S.me.admin || S.me.ki !== null ? '' : 'あなたの期を確認できませんでした。お手数ですが運営にご連絡ください。');
   } catch(e){
-    if (/EXPIRED/.test(e.message)) { S.expired = true; showExpired(); return; }
+    if (/EXPIRED/.test(e.message)) { S.winBusy = false; S.expired = true; showExpired(); return; }
     S.error = !rangeEvents(from, to);
     notice(S.error ? '予定を読み込めませんでした。通信状況を確認して、もう一度開いてください。' : '最新の予定を読み込めませんでした。前回の内容を表示しています。');
   }
   S.loading = false;
+  if (wantWin) S.winBusy = false;
   if (S.view === 'action') return;
   const [f2, t2] = currentRange(); // 読み込み中に別の月へ移っていたら、その月も読む
   if ((f2 !== from || t2 !== to) && !rangeEvents(f2, t2)) { load(); return; }
@@ -787,13 +790,37 @@ let rsT; window.addEventListener('resize', () => { clearTimeout(rsT); rsT = setT
 
 /* ========== アクション（アクションシートの記入） ========== */
 const ACTION_VIDEO_URL = ''; // 書き方動画のURLは、カレンダー管理の「アプリ設定」タブに入れる（ここは空のまま）
-const A = { meta:null, week:null, n:null, pid:LS.get('act_pid',''), loading:false, err:'' };
+const A = { meta:null, week:null, n:null, pid:LS.get('act_pid',''), loading:false, err:'', wk:{}, dirty:{}, wkP:{} };
+// 週ごとの中身を覚えておき、前後の週を裏で先に読む（週を切り替えた瞬間に出すため）
+const wkKey = n => (A.meta && A.meta.admin ? A.pid : '') + '|' + n;
+function rememberWeek(w){ if (w && w.n) { A.wk[wkKey(w.n)] = w; delete A.dirty[wkKey(w.n)]; } }
+function fetchWeek(n){
+  const k = wkKey(n);
+  if (A.wkP[k]) return A.wkP[k];
+  return A.wkP[k] = api('getActionWeek', n, A.meta.admin ? A.pid : null)
+    .then(w => { rememberWeek(w); return w; })
+    .finally(() => { delete A.wkP[k]; });
+}
+function prefetchWeeks(){
+  const w = A.week; if (!w || !A.meta) return;
+  [w.n - 1, w.n + 1].forEach(m => { if (m >= 1 && m <= w.weeks && !A.wk[wkKey(m)]) fetchWeek(m).catch(() => {}); });
+}
+const typing = () => { const a = document.activeElement; return !!(a && a.closest && a.closest('.act') && /INPUT|TEXTAREA/.test(a.tagName)); };
+function goWeek(n){
+  const w = A.week; if (!w || n < 1 || n > w.weeks || n === w.n) return;
+  if (A.dirty[wkKey(w.n)]) fetchWeek(w.n).catch(() => {}); // 書いた週は裏で読み直しておく
+  const hit = A.wk[wkKey(n)];
+  if (!hit || A.dirty[wkKey(n)]) { if (!A.loading) loadAction(n); return; }
+  A.week = hit; A.n = n; render();
+  prefetchWeeks();
+  fetchWeek(n).then(f => { if (A.n === n && S.view === 'action' && !typing()) { A.week = f; render(); } }).catch(() => {}); // 裏で最新に入れ替える
+}
 
 function applyActionOpen(r){
   A.meta = r.meta;
   if (A.meta.admin && !A.pid) { A.week = null; }
   else if (!A.meta.admin && !A.meta.person) { A.week = null; A.err = 'あなたのアクションシートが見つかりませんでした。運営にご連絡ください。'; }
-  else if (r.week) { A.week = r.week; A.n = r.week.n; }
+  else if (r.week) { A.week = r.week; A.n = r.week.n; rememberWeek(r.week); setTimeout(prefetchWeeks, 0); }
 }
 // 予定を出したあと、裏でアクションタブの中身を先に読んでおく（タブを開いた瞬間に出すため）
 function prefetchAction(){
@@ -810,12 +837,12 @@ async function loadAction(n){
     if (!A.meta) applyActionOpen(await api('getActionOpen', n || null, A.pid || null));
     else if (A.meta.admin && !A.pid) { A.week = null; }
     else if (!A.meta.admin && !A.meta.person) { A.week = null; A.err = 'あなたのアクションシートが見つかりませんでした。運営にご連絡ください。'; }
-    else if (!A.week || n) { A.week = await api('getActionWeek', n || null, A.meta.admin ? A.pid : null); A.n = A.week.n; }
+    else if (!A.week || n) { A.week = await api('getActionWeek', n || null, A.meta.admin ? A.pid : null); A.n = A.week.n; rememberWeek(A.week); }
   } catch(e){
     if (/EXPIRED/.test(e.message)) { S.expired = true; showExpired(); return; }
     A.err = e.message || '読み込めませんでした。';
   }
-  A.loading = false; render();
+  A.loading = false; render(); prefetchWeeks();
 }
 
 const fmtMd = s => { if (!s) return ''; const d = parseYmd(s); return `${d.getMonth()+1}/${d.getDate()}`; };
@@ -854,7 +881,7 @@ async function saveField(f, value, box, ok, ng){
   s.textContent = '保存中…'; s.className = 'af-s ing';
   try {
     const r = await api('saveActionField', A.n, f, value);
-    ok(); s.textContent = '保存しました'; s.className = 'af-s ok';
+    ok(); A.dirty[wkKey(A.n)] = true; s.textContent = '保存しました'; s.className = 'af-s ok';
     setTimeout(() => { if (s.textContent === '保存しました') s.textContent = ''; }, 1800);
     if (r && A.week) { A.week.rate = r.rate; const rt = document.querySelector('#actRate'); if (rt) rt.textContent = r.rate || '―'; }
   } catch(e){
@@ -866,7 +893,7 @@ async function saveField(f, value, box, ok, ng){
 function renderAction(){
   const wrap = el('div',{class:'act'});
   if (A.meta && A.meta.admin) {
-    const sel = el('select',{class:'act-person', onchange:e => { A.pid = e.target.value; LS.set('act_pid', A.pid); A.meta && loadAction(A.n); }},
+    const sel = el('select',{class:'act-person', onchange:e => { A.pid = e.target.value; LS.set('act_pid', A.pid); A.week = null; A.meta && loadAction(A.n); }},
       el('option',{value:''}, '参加者を選ぶ'),
       A.meta.people.map(p => el('option',{value:p.id, selected: p.id === A.pid ? 'selected' : null}, `${p.id}　${p.name}`)));
     wrap.append(el('div',{class:'act-admin'}, sel, el('span',{}, '運営は見るだけです')));
@@ -875,7 +902,7 @@ function renderAction(){
   if (A.err) { wrap.append(el('div',{class:'empty'}, A.err)); return wrap; }
   if (!A.week) { wrap.append(el('div',{class:'empty'}, A.meta && A.meta.admin ? '見たい参加者を選んでください。' : '読み込み中…')); return wrap; }
   const w = A.week;
-  const go = n => { if (n >= 1 && n <= w.weeks && !A.loading) loadAction(n); };
+  const go = n => goWeek(n);
   wrap.append(el('div',{class:'act-nav'},
     el('button',{class:'iconbtn', 'aria-label':'前の週', disabled: w.n <= 1 ? 'disabled' : null, onclick:() => go(w.n - 1)}, '‹'),
     el('div',{class:'act-wk'},
@@ -951,8 +978,8 @@ function gate(id){
 function setDev(v){ try { v ? localStorage.setItem(DEV_STORE, v) : localStorage.removeItem(DEV_STORE); } catch(_) {} }
 function resetData(){
   cache.clear();
-  S.byRange = {}; S.fresh = {}; S.win = null; S.winFresh = false; S.arch = null; S.me = {admin:false, ki:null}; S.booted = false; S.expired = false;
-  A.meta = null; A.week = null; A.n = null; A.err = '';
+  S.byRange = {}; S.fresh = {}; S.win = null; S.winFresh = false; S.winBusy = false; S.arch = null; S.me = {admin:false, ki:null}; S.booted = false; S.expired = false;
+  A.meta = null; A.week = null; A.n = null; A.err = ''; A.wk = {}; A.dirty = {};
 }
 let gisReady = false;
 function startLogin(msg){
