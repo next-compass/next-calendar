@@ -194,7 +194,7 @@ form textarea{min-height:80px}
 a.btn{color:var(--ink)}
 a.btn.primary{color:#fff}
 html,body{height:100%;overflow:hidden}
-.wrap{height:100%;display:flex;flex-direction:column;padding:16px 16px 12px}
+.wrap{height:100%;display:flex;flex-direction:column;padding:16px 16px 12px;padding-top:calc(16px + env(safe-area-inset-top))}
 header{margin-bottom:10px}
 .toolbar{margin-bottom:8px}
 .filters{margin-bottom:10px}
@@ -204,7 +204,7 @@ main.scroll{overflow:auto}
 .grid{flex:1;min-height:0;grid-auto-rows:minmax(0,1fr)}
 .cell{min-height:0!important;overflow:hidden}
 @media(max-width:640px){
-  .wrap{padding:6px 6px 4px}
+  .wrap{padding:6px 6px 4px;padding-top:calc(6px + env(safe-area-inset-top))}
   header{margin-bottom:2px}
   .logo{font-size:18px}
   .toolbar{margin-bottom:4px}
@@ -275,7 +275,7 @@ input.af-in[type=date]::-webkit-date-and-time-value{text-align:left}
 @media(max-width:640px){.arow2{grid-template-columns:1fr}}
 
 /* ログイン画面（GitHub Pages版で追加） */
-.gate{position:fixed;inset:0;z-index:100;background:var(--bg);display:none;padding:24px;box-sizing:border-box;text-align:center;overflow-y:auto}
+.gate{position:fixed;inset:0;z-index:100;background:var(--bg);display:none;padding:24px;padding-top:calc(24px + env(safe-area-inset-top));box-sizing:border-box;text-align:center;overflow-y:auto}
 .gate.on{display:flex}
 .gate-card{max-width:380px;width:100%;margin:auto}
 .gate .logo{margin-bottom:0}
@@ -407,7 +407,7 @@ const S = {
   cursor: new Date(new Date().getFullYear(), new Date().getMonth(), 1),
   view:'month', filter:new Set(CATS.map(c=>c.id)),
   arch:null, me:{admin:false, ki:null}, archKi:null,
-  fresh:{}, booted:false,
+  fresh:{}, booted:false, win:null, winFresh:false,
 };
 
 const $ = s => document.querySelector(s);
@@ -462,42 +462,51 @@ function monthRange(d){
 }
 function upcomingRange(){ const t = todayStr(); return [t, addDays(t, 120)]; }
 function currentRange(){ return S.view === 'month' ? monthRange(S.cursor) : upcomingRange(); }
+// まとめて読む期間：2か月前〜6か月先（この中なら月を切り替えても待たない）
+function winRange(){ const n = new Date(); return [ymd(new Date(n.getFullYear(), n.getMonth()-2, 1 - 7)), ymd(new Date(n.getFullYear(), n.getMonth()+7, 1 + 14))]; }
+const inWin = (from, to) => !!S.win && S.win.from <= from && to <= S.win.to;
+const fromWin = (from, to) => S.win.events.filter(e => e.date < to && (e.endDate || e.date) >= from);
+function rangeEvents(from, to){ return inWin(from, to) ? fromWin(from, to) : S.byRange[from+'_'+to]; }
 
 async function load(force){
   if (S.expired || !KEY) return;
   if (S.view === 'action') return; // 入力中の画面を作り直さない
   const [from, to] = currentRange(), key = from+'_'+to;
-  if (!S.byRange[key]) { // 前回のデータがあれば、まずそれを出す
-    const saved = (cache.get('ev') || {})[key];
-    if (saved) {
-      S.byRange[key] = saved;
-      if (!S.arch) S.arch = cache.get('arch');
-      const me = cache.get('me'); if (me && !S.booted) S.me = me;
-    }
+  if (!S.win && !S.booted) { // 前回のデータがあれば、まずそれを出す
+    const w = cache.get('win');
+    if (w) { S.win = w; if (!S.arch) S.arch = cache.get('arch'); const me = cache.get('me'); if (me) S.me = me; }
   }
-  if (S.byRange[key] && S.fresh[key] && !force) { render(); return; }
-  S.loading = !S.byRange[key]; S.error = false; render();
+  if (!rangeEvents(from, to)) { const saved = (cache.get('ev') || {})[key]; if (saved) S.byRange[key] = saved; }
+  const have = !!rangeEvents(from, to);
+  const fresh = inWin(from, to) ? S.winFresh : S.fresh[key];
+  if (have && fresh && !force) { render(); return; }
+  S.loading = !have; S.error = false; render();
+  const [wf, wt] = winRange();
+  const wantWin = !S.booted || (wf <= from && to <= wt);
   try {
     let res;
     if (!S.booted) {
-      res = await post({ action:'boot', device: KEY, from, to });
+      res = await post({ action:'boot', device: KEY, from: wf, to: wt });
       if (!res || !res.ok) { gateFail(res || {}); return; }
       S.booted = true; gate('');
       S.arch = res.archives || []; cache.set('arch', S.arch);
       setTimeout(prefetchAction, 300);
     } else {
-      [res] = await Promise.all([api('getEvents', from, to), loadArch(force)]);
+      [res] = await Promise.all([wantWin ? api('getEvents', wf, wt) : api('getEvents', from, to), loadArch(force)]);
     }
-    S.byRange[key] = res.events || []; S.fresh[key] = true; cacheEvents(key, S.byRange[key]);
+    if (wantWin) { S.win = { from: wf, to: wt, events: res.events || [] }; S.winFresh = true; cache.set('win', S.win); }
+    else { S.byRange[key] = res.events || []; S.fresh[key] = true; cacheEvents(key, S.byRange[key]); }
     S.me = {admin: !!res.admin, ki: res.ki == null ? null : res.ki}; cache.set('me', S.me);
     notice(S.me.admin || S.me.ki !== null ? '' : 'あなたの期を確認できませんでした。お手数ですが運営にご連絡ください。');
   } catch(e){
     if (/EXPIRED/.test(e.message)) { S.expired = true; showExpired(); return; }
-    S.error = !S.byRange[key];
-    notice(S.byRange[key] ? '最新の予定を読み込めませんでした。前回の内容を表示しています。' : '予定を読み込めませんでした。通信状況を確認して、もう一度開いてください。');
+    S.error = !rangeEvents(from, to);
+    notice(S.error ? '予定を読み込めませんでした。通信状況を確認して、もう一度開いてください。' : '最新の予定を読み込めませんでした。前回の内容を表示しています。');
   }
   S.loading = false;
   if (S.view === 'action') return;
+  const [f2, t2] = currentRange(); // 読み込み中に別の月へ移っていたら、その月も読む
+  if ((f2 !== from || t2 !== to) && !rangeEvents(f2, t2)) { load(); return; }
   render();
   if (openId) { const e = currentEvents().find(x => x.id === openId); e ? openDetail(e) : closeSheet(); }
 }
@@ -517,7 +526,7 @@ function showExpired(){
 
 function currentEvents(){
   const [from, to] = currentRange();
-  return (S.byRange[from+'_'+to] || []).filter(e => S.filter.has(catOf(e.category).id))
+  return (rangeEvents(from, to) || []).filter(e => S.filter.has(catOf(e.category).id))
     .sort((a,b) => (a.date+(a.start||'00:00')).localeCompare(b.date+(b.start||'00:00')));
 }
 
@@ -942,7 +951,7 @@ function gate(id){
 function setDev(v){ try { v ? localStorage.setItem(DEV_STORE, v) : localStorage.removeItem(DEV_STORE); } catch(_) {} }
 function resetData(){
   cache.clear();
-  S.byRange = {}; S.fresh = {}; S.arch = null; S.me = {admin:false, ki:null}; S.booted = false; S.expired = false;
+  S.byRange = {}; S.fresh = {}; S.win = null; S.winFresh = false; S.arch = null; S.me = {admin:false, ki:null}; S.booted = false; S.expired = false;
   A.meta = null; A.week = null; A.n = null; A.err = '';
 }
 let gisReady = false;
