@@ -1,7 +1,7 @@
 // サービスワーカー：画面のファイルを端末に保存して、開いた瞬間に出す。
 // 裏で最新を取りに行き、中身が変わっていたら画面に知らせる（開いた直後なら画面がそのまま入れ替わる）。
 // データ（予定など）はここでは保存しない。文字の形（Googleフォント）は端末に保存して、次から待たずに使う。
-const CACHE = 'next-v2';
+const CACHE = 'next-v3';
 const FONTS = 'next-fonts';
 self.addEventListener('install', (e) => { self.skipWaiting(); e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['./', './app.html', './manifest.json']))); });
 self.addEventListener('activate', (e) => e.waitUntil(
