@@ -1,7 +1,7 @@
 // 試作版のサービスワーカー：画面のファイルを端末に保存して、開いた瞬間に出す。
 // 裏で最新を取りに行き、中身が変わっていたら画面に知らせる（開いた直後なら画面がそのまま入れ替わる）。
 // データ（予定など）はここでは保存しない。
-const CACHE = 'next-beta-v4';
+const CACHE = 'next-beta-v6';
 self.addEventListener('install', (e) => { self.skipWaiting(); e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['./', './app.html', './manifest.json']))); });
 self.addEventListener('activate', (e) => e.waitUntil(
   caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE && k.startsWith('next-beta')).map((k) => caches.delete(k)))).then(() => self.clients.claim())
